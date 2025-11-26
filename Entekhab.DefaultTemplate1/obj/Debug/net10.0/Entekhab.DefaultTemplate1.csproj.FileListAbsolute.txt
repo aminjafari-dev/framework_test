@@ -1,0 +1,9 @@
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.DefaultTemplate1/obj/Debug/net10.0/Entekhab.DefaultTemplate1.csproj.AssemblyReference.cache
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.DefaultTemplate1/obj/Debug/net10.0/rpswa.dswa.cache.json
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.DefaultTemplate1/obj/Debug/net10.0/Entekhab.DefaultTemplate1.GeneratedMSBuildEditorConfig.editorconfig
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.DefaultTemplate1/obj/Debug/net10.0/Entekhab.DefaultTemplate1.AssemblyInfoInputs.cache
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.DefaultTemplate1/obj/Debug/net10.0/Entekhab.DefaultTemplate1.AssemblyInfo.cs
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.DefaultTemplate1/obj/Debug/net10.0/Entekhab.DefaultTemplate1.csproj.CoreCompileInputs.cache
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.DefaultTemplate1/obj/Debug/net10.0/Entekhab.DefaultTemplate1.MvcApplicationPartsAssemblyInfo.cs
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.DefaultTemplate1/obj/Debug/net10.0/Entekhab.DefaultTemplate1.MvcApplicationPartsAssemblyInfo.cache
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.DefaultTemplate1/obj/Debug/net10.0/Entekhab.DefaultTemplate1.sourcelink.json

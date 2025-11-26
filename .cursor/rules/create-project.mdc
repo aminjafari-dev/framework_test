@@ -133,7 +133,7 @@ app.Run();
 	<PackageReference Include="Serilog.Sinks.Elasticsearch" Version="10.0.0" />
 	<PackageReference Include="Entekhab.Core.Providers.Messaging" Version="10.1119.1450" />
 	<PackageReference Include="Entekhab.Core.Providers.RabbitMQ" Version="10.1119.1450" />
-	<PackageReference Include="Entekhab.Framework.Core" Version="9.0.20250416.1" />
+	<PackageReference Include="Entekhab.Framework.Core" Version="9.0.20250204.1" />
 </ItemGroup>
 ```
 
@@ -169,7 +169,7 @@ app.Run();
 		<PackageReference Include="Serilog.Sinks.Elasticsearch" Version="10.0.0" />
 		<PackageReference Include="Entekhab.Core.Providers.Messaging" Version="10.1119.1450" />
 		<PackageReference Include="Entekhab.Core.Providers.RabbitMQ" Version="10.1119.1450" />
-		<PackageReference Include="Entekhab.Framework.Core" Version="9.0.20250416.1" />
+		<PackageReference Include="Entekhab.Framework.Core" Version="9.0.20250204.1" />
 	</ItemGroup>
   <ItemGroup>
     <Folder Include="Consumers\" />

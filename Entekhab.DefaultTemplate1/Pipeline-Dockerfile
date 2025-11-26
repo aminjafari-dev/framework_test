@@ -1,0 +1,14 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+ARG BUILD_CONFIGURATION=Release
+WORKDIR /src
+COPY ["NuGet.config", "Entekhab.DefaultTemplate1/"]
+COPY ["Entekhab.DefaultTemplate1/Entekhab.DefaultTemplate1.csproj", "Entekhab.DefaultTemplate1/"]
+RUN dotnet restore "./Entekhab.DefaultTemplate1/Entekhab.DefaultTemplate1.csproj"
+COPY . .
+WORKDIR "/src/Entekhab.DefaultTemplate1"
+RUN dotnet publish "./Entekhab.DefaultTemplate1.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+COPY --from=build /app/publish .
+ENTRYPOINT ["dotnet", "Entekhab.DefaultTemplate1.dll"]
