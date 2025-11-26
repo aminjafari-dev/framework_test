@@ -1,0 +1,107 @@
+---
+alwaysApply: true
+---
+# Writing a Constant Class
+
+Constant classes serve as the single source of truth for all fixed, application-wide values — such as error codes, message identifiers, configuration keys, and business rule thresholds — throughout the entire **Entekhab Framework**.
+
+They eliminate magic numbers/strings, guarantee consistency across layers, and make future maintenance and auditing effortless.
+
+---
+
+## 🧱 Syntax Insight — Strict Structural Rules
+
+Every constant class **must** adhere to the following non-negotiable conventions:
+
+| Rule | Requirement | Reason |
+|------|-------------|--------|
+| 1. Class Visibility | `public class` | Must be accessible from all layers (API, Application, Domain, Infrastructure) |
+| 2. Member Declaration | `public const` only | `readonly static` is forbidden → compile-time constancy is mandatory for Source Generator and Roslyn analyzer safety |
+| 3. Naming — Class | PascalCase, ends with `Code`, `Key`, `Message`, or `Constant` (e.g., `ErrorCode`, `CacheKey`, `NotificationMessage`) | Instantly communicates purpose and groups related constants |
+| 4. Naming — Constants | PascalCase (never snake_case or SCREAMING_CASE) | Aligns with C# ecosystem standards and generated code style |
+| 5. Namespace | Must live under `*.Constants` (e.g., `Entekhab.Services.Buyer.Constants`) | Enables discoverability and prevents naming collisions |
+| 6. No Logic | Zero methods, properties, or constructors allowed | Pure data container — any behavior belongs elsewhere |
+| 7. Value Range Grouping | Related codes must be in the same numeric range (e.g., 10030000–10039999 for generic errors) | Simplifies diagnostics and range-based filtering in monitoring tools |
+| 8. No Duplication | Never repeat the same value across different constant classes | Violates DRY and creates hidden coupling |
+
+---
+
+## 🧠 Design Concept — Why This Rigidity Exists
+
+### 🎯 Patterns & Principles Embodied
+
+- **Single Source of Truth (SSOT)** → One place to change an error code used in 50+ places.
+- **Compile-time Safety** → `const` values are baked into IL → no runtime surprises or reflection overhead.
+- **Open/Closed Principle** → Class is open for adding new constants, closed for behavioral modification.
+- **Information Expert Principle** → The class that owns the knowledge of “what is error 10031001” is the only one that should define it.
+
+### 🔒 What Pain This Solves
+
+| Before (Bad) | After (With Proper Constant Class) |
+|--------------|------------------------------------|
+| Magic numbers scattered everywhere | One searchable location |
+| Changing an error code → global search-replace hell | Change in one line → whole solution updates automatically |
+| Two teams accidentally using same code | Enforced uniqueness via naming & range conventions |
+| Hard to generate client SDKs or OpenAPI metadata | Source generators can read `const` values at compile time |
+
+---
+
+## 🔧 Practical Scaffold — Real-World Template
+
+```csharp
+namespace Entekhab.Services.SampleDomain.Constants;
+
+/// <summary>
+/// Central repository for all error codes related to SampleDomain operations.
+/// Range: 10050000 – 10059999
+/// </summary>
+public class ErrorCode
+{
+    // General / Infrastructure
+    public const int UnknownError              = 10050000;
+    public const int OperationFailed           = 10050001;
+    public const int ValidationFailed          = 10050002;
+
+    // Business Rule Violations
+    public const int InvalidSampleCode         = 10051001;
+    public const int DuplicateSampleReference  = 10051002;
+    public const int SampleNotFound           = 10051003;
+
+    // Integration & External
+    public const int ExternalServiceTimeout    = 10052001;
+    public const int ExternalApiRejected       = 10052002;
+}
+
+public class NotificationMessage
+{
+    public const string SampleCreated          = "SAMPLE_CREATED";
+    public const string SampleStatusChanged    = "SAMPLE_STATUS_CHANGED";
+    public const string SampleExpired          = "SAMPLE_EXPIRED";
+}
+
+public class CacheKey
+{
+    public const string SampleById             = "SAMPLE:ID:{0}";
+    public const string AllActiveSamples       = "SAMPLE:ALL:ACTIVE";
+}
+```
+
+---
+
+## 🎓 Educational Notes
+
+1. **Never** use `enum` when you need the value to be exposed to external systems (API contracts, database stored procedures, message queues).  
+   → `enum` underlying values can change on rebuild; `const int` guarantees the exact number forever.
+
+2. **Never** place constants inside entity or service classes — they become hidden and unsearchable.
+
+3. Use XML documentation (`<summary>`) on the class to document the reserved numeric range — monitoring and SRE teams will thank you.
+
+4. When adding a new constant, always verify no existing code in the solution already uses that numeric value (global search).
+
+5. Source Generators in Entekhab Framework automatically consume these `public const` values to:
+   - Generate TypeScript error code files for frontend
+   - Populate OpenAPI `x-enum` extensions
+   - Feed diagnostic logging middleware
+
+By following this exact pattern, you ensure 100% compatibility with the entire Entekhab toolchain and future-proof your constant definitions.

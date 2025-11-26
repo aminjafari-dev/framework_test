@@ -1,0 +1,144 @@
+---
+alwaysApply: true
+---
+# Writing a Controller
+
+Controllers act as the **public HTTP gateway** of the Entekhab Framework.  
+They receive client requests, orchestrate business logic execution, and return standardized responses — nothing more, nothing less.
+
+---
+
+## 🧱 Syntax Insight — Strict Conventions & Rules
+
+Every controller **must** adhere to the following immutable rules:
+
+| Rule | Why It Exists | Correct Example |
+|------|----------------|-----------------|
+| 1. Inherit from `ApiBaseController` | Centralizes logging, localization, user context, and the `ReturnResult` helper | `public class SampleController : ApiBaseController` |
+| 2. Mandatory attributes | Enforces versioning, conventional routing, and API-specific behaviors | ```[ApiController]```<br>```[Route("/api/v{version:apiVersion}/[controller]")]```<br>```[ApiVersion("1.0")]``` |
+| 3. Constructor injection only | Guarantees testability and proper DI lifecycle | `ILogger<T>`, `ISharedLocalizer`, specific localizers, and **Logic interfaces** |
+| 4. Actions return `IActionResult` or `Task<IActionResult>` | Allows `ReturnResult` to wrap any result uniformly | `public async Task<IActionResult> Get(...)` |
+| 5. Always use `ReturnResult(...)` | Produces consistent JSON envelope (success/data/errors/metadata) across the entire API | `return ReturnResult(result);` |
+| 6. Never put business rules inside the controller | Controllers are thin adapters — all validation & logic belong in Logic/Validation layers | Call `logic.DoSomethingAsync(...)` only |
+| 7. Use generated models only | `NewModel`, `UpdateModel`, `LookupModel`, etc. are auto-generated from entities → zero manual DTOs | `SampleNewModel model` |
+| 8. HTTP verb + `[action]` routing for clarity | Makes endpoints self-documenting and prevents naming collisions | `[HttpPost("[action]")]` |
+| 9. Inject Logic via `[FromServices]` in action parameters (preferred) | Keeps constructor clean and enables per-action versioning if needed | `[FromServices] ISampleLogic logic` |
+
+---
+
+## 🧠 Design Concept — Architectural Philosophy
+
+### Thin Controller = Thick Logic (Clean Architecture in Action)
+
+```
+Client Request 
+     ↓
+Controller (Adapter) → validates input → calls Logic → returns uniform response
+                     ↑
+                Business Rules Live Here (Logic Layer)
+```
+
+This separation embodies:
+- **Single Responsibility Principle** – Controller only adapts HTTP ↔ Domain
+- **Dependency Inversion** – Controller depends on abstractions (`ILogic`), not concrete repositories
+- **Open/Closed** – Adding new endpoints never touches existing logic
+
+> Pattern: **Facade / Adapter + Template Method**  
+> `ApiBaseController` defines the response template; each controller fills the variation steps.
+
+---
+
+## 🔧 Practical Scaffold — Modern & Clean Example
+
+```csharp
+using Entekhab.Core.Extensions;
+using Entekhab.Core.Logics.Enums;
+using Entekhab.Global;
+using Entekhab.Global.Interfaces;
+using Entekhab.Host.Web.BaseClasses;
+using Entekhab.Services.Sample.Constants;
+using Entekhab.Services.Sample.Logics.Interfaces;
+using Entekhab.Services.Sample.Models.Generated;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Localization;
+
+namespace Entekhab.Services.Sample.Controllers.v1
+{
+    [ApiController]
+    [Route("/api/v{version:apiVersion}/[controller]")]
+    [ApiVersion("1.0")]
+#if DEBUG
+    [AllowAnonymous]
+#endif
+    public class SampleController : ApiBaseController
+    {
+        private readonly IStringLocalizer<SampleController> _localizer;
+
+        public SampleController(
+            ISharedLocalizer sharedLocalizer,
+            IStringLocalizer<SampleController> localizer,
+            ILogger<SampleController> logger) : base(sharedLocalizer, logger)
+        {
+            _localizer = localizer ?? throw new ArgumentNullException(nameof(localizer));
+        }
+
+        [HttpGet("{key:guid}")]
+        public async Task<IActionResult> GetByKey(
+            [FromServices] ISampleLogic logic,
+            Guid key)
+        {
+            var result = await logic.GetRowAsync(key);
+            return ReturnResult(result);
+        }
+
+        [HttpPost("[action]")]
+        public async Task<IActionResult> Create(
+            [FromBody] SampleNewModel model,
+            [FromServices] ISampleLogic logic)
+        {
+            var result = await logic.AddAsync(model);
+            return ReturnResult(result);
+        }
+
+        [HttpPut("{key:guid}")]
+        public async Task<IActionResult> Update(
+            Guid key,
+            [FromBody] SampleUpdateModel model,
+            [FromServices] ISampleLogic logic)
+        {
+            var result = await logic.UpdateAsync(key, model);
+            return ReturnResult(result);
+        }
+
+        [HttpDelete("{key:guid}")]
+        public async Task<IActionResult> Delete(
+            [FromServices] ISampleLogic logic,
+            Guid key)
+        {
+            var result = await logic.RemoveAsync(key);
+            return ReturnResult(result);
+        }
+    }
+}
+```
+
+### Key Highlights in the Scaffold
+- No try-catch clutter → `ApiBaseController` has a global exception filter that converts exceptions to proper `ReturnResult`
+- Route combines conventional `[controller]` + explicit `{key}` or `[action]` where needed
+- All heavy work delegated to `ISampleLogic`
+- Uses only generated models (`SampleNewModel`, `SampleUpdateModel`)
+
+---
+
+## 🎓 Educational Notes
+
+| Topic | Takeaway |
+|------|----------|
+| Why inject Logic per-action with `[FromServices]`? | Keeps constructor minimal, supports multiple versions of the same logic in one controller if ever needed, and makes unit testing with mocks trivial |
+| Why no manual `Ok()`, `BadRequest()`, etc.? | `ReturnResult` guarantees the exact same envelope shape (including traceId, timestamp, pagination, etc.) everywhere |
+| Why `[AllowAnonymous]` only in DEBUG? | Prevents accidental exposure in staging/production while keeping local development frictionless |
+| Why no FluentValidation in controller? | Validation pipeline runs automatically via source-generated validators before the model even reaches the controller |
+
+Master these rules → you will never write inconsistent, fat, or duplicated controllers again.  
+The controller becomes a predictable, boring, and ultra-maintainable piece of glue code — exactly as it should be in a mature architecture.

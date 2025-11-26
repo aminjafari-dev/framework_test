@@ -1,0 +1,191 @@
+---
+alwaysApply: true
+---
+# Using OpenTelemetry for Distributed Tracing & Metrics
+
+The **Entekhab Framework** ships with first-class **OpenTelemetry** integration via the `Entekhab.Core.Providers.OpenTelemetry` package.  
+This gives you out-of-the-box distributed tracing, automatic instrumentation, and powerful custom metrics — all with zero boilerplate and full compatibility with Jaeger, Zipkin, Prometheus, OTLP exporters, and the OpenTelemetry Collector.
+
+---
+
+## 🧱 Syntax Insight — How to Enable It (Minimal & Declarative)
+
+### One-Line Activation in `Program.cs`
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+
+// ← This single call does everything
+builder.AddOpenTelemetry();   // Reads config → wires tracing + metrics + logging
+
+var app = builder.Build();
+app.Run();
+```
+
+> **What happens under the hood?**  
+> - Auto-instruments ASP.NET Core, HttpClient, EF Core, gRPC, etc.  
+> - Adds console + OTLP exporters (configurable).  
+> - Registers a singleton `IMetricManager` for custom metrics.  
+> - Applies resource attributes (service name, version, environment).  
+
+### Mandatory `appsettings.json` Section
+
+```json
+{
+  "OpenTelemetry": {
+    "Name": "Tax-BuyerService",          // ← Service name shown in traces & metrics
+    "Version": "1.4.0",                  // Optional but recommended
+    "IsEnable": true,                    // Global kill-switch (great for prod toggling)
+    "Trace": {
+      "Sampler": "AlwaysOn",             // AlwaysOn | AlwaysOff | TraceIdRatioBased
+      "Ratio": 1.0
+    },
+    "Exporters": {
+      "OtlpEndpoint": "http://localhost:4317",   // gRPC OTLP (Collector)
+      "JaegerAgentHost": "localhost",
+      "JaegerAgentPort": 6831,
+      "Console": true
+    }
+  }
+}
+```
+
+| Key              | Purpose                                   | Default          |
+|------------------|-------------------------------------------|------------------|
+| `Name`           | Service name (mandatory)                  | —                |
+| `IsEnable`       | Master switch                             | false            |
+| `Trace.Sampler`  | Sampling strategy                         | AlwaysOn         |
+| `Exporters`      | Where to send data                        | Console + OTLP   |
+
+---
+
+## 🧠 Design Concept — Why This Approach Wins
+
+| Pattern / Principle          | How Entekhab Implements It                                      |
+|------------------------------|-----------------------------------------------------------------|
+| **Convention over Configuration** | One `AddOpenTelemetry()` call → everything just works          |
+| **Inversion of Control**     | Framework injects `IMetricManager` → you never new-up anything  |
+| **Open/Closed**              | You extend behavior via custom metrics without touching core   |
+| **Single Source of Truth**   | Service name lives only in config → appears consistently everywhere |
+| **Zero Runtime Overhead**    | All heavy lifting done at startup                               |
+
+---
+
+## 🔧 Practical Scaffold — Creating Powerful Custom Metrics
+
+### Step 1 – Inject `IMetricManager`
+
+```csharp
+public class SampleLogic : Logic<SampleModel, SampleEntity, Guid>
+{
+    private readonly IMetricManager _metrics;
+
+    public SampleLogic(IMetricManager metrics, /* other deps */)
+    {
+        _metrics = metrics;
+    }
+}
+```
+
+### Step 2 – Define Metric Constants (Avoid Magic Strings)
+
+```csharp
+private const string OrdersProcessedCounter   = "sample.orders.processed.total";
+private const string OrderProcessingDuration   = "sample.orders.processing.duration";
+private const string ActiveBuyersGauge         = "sample.buyers.active";
+```
+
+### Step 3 – Register Once (Idempotent & Thread-Safe)
+
+```csharp
+public SampleLogic(IMetricManager metrics, ...)
+{
+    _metrics = metrics;
+
+    // Counters
+    _metrics.RegisterCounter(
+        name: OrdersProcessedCounter,
+        description: "Total number of orders processed successfully",
+        unit: "orders");
+
+    // Histograms (perfect for latency)
+    _metrics.RegisterHistogram(
+        name: OrderProcessingDuration,
+        description: "Duration of order processing in milliseconds",
+        unit: "ms");
+
+    // Observable Gauge (dynamic value)
+    _metrics.RegisterObservableGauge(
+        name: ActiveBuyersGauge,
+        description: "Current number of active buyer sessions",
+        unit: "{buyers}",
+        observeValue: () => GetCurrentActiveBuyerCount());
+}
+```
+
+### Step 4 – Record Values Where Needed
+
+```csharp
+public async Task<Guid> ProcessOrderAsync(OrderDto dto)
+{
+    var stopwatch = Stopwatch.StartNew();
+
+    try
+    {
+        // Your actual business logic...
+        var orderId = await _repository.AddAsync(...);
+
+        // Success path
+        _metrics.IncrementCounter(OrdersProcessedCounter);
+        return orderId;
+    }
+    finally
+    {
+        stopwatch.Stop();
+        _metrics.RecordHistogram(OrderProcessingDuration, stopwatch.ElapsedMilliseconds);
+    }
+}
+```
+
+### Full List of Helper Methods on `IMetricManager`
+
+| Method                        | Metric Type         | Typical Use Case                              |
+|-------------------------------|---------------------|-----------------------------------------------|
+| `RegisterCounter` / `IncrementCounter`     | Counter             | Total requests, events, successes             |
+| `RegisterUpDownCounter` / `Add`            | UpDownCounter       | Active connections, queue size                |
+| `RegisterHistogram` / `RecordHistogram`    | Histogram           | Latency, request size, DB query duration      |
+| `RegisterObservableGauge`                 | ObservableGauge     | CPU %, memory, cache hit ratio                |
+| `RegisterObservableCounter`               | ObservableCounter   | Events observed externally (e.g., Kafka lag)  |
+
+---
+
+## 🎓 Educational Notes
+
+1. **Never create Meter/Instrument manually**  
+   → The framework already created a singleton `Meter<MyServiceName>` under the hood. Using `IMetricManager` guarantees naming consistency and avoids duplicate instruments.
+
+2. **Histogram boundaries matter**  
+   Default buckets in Entekhab are optimized for web latencies:  
+   `[0, 5, 10, 25, 50, 75, 100, 250, 500, 1000, 2500, 5000, 10000]` ms  
+   You can override globally via `OpenTelemetry:Metrics:DefaultHistogramBuckets`.
+
+3. **Tracing + Metrics = Superpowers**  
+   Every HTTP/gRPC request automatically carries a `traceparent`.  
+   When you record a custom metric inside a request, the current `Activity` tags are automatically attached → you can slice metrics by route, status code, customer segment, etc., in Grafana/Prometheus.
+
+4. **Production Tip – Sampling**  
+   In high-traffic services, switch to `TraceIdRatioBased` with ratio `0.01`–`0.1` to reduce volume while keeping statistical validity.
+
+5. **Testing Locally**  
+   Run Jaeger all-in-one:  
+   ```bash
+   docker run -d --name jaeger -p 16686:16686 -p 6831:6831/udp jaegertracing/all-in-one
+   ```
+   Then open `http://localhost:16686` → your traces appear instantly.
+
+---
+
+**Result:**  
+With **one line** in `Program.cs` and **clean, declarative metric registration**, you get production-grade observability that scales from local development to thousands of RPS in Kubernetes — fully aligned with modern cloud-native standards.
+
+Enjoy crystal-clear visibility into your Entekhab services! 🚀

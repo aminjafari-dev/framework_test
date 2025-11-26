@@ -1,0 +1,139 @@
+---
+alwaysApply: true
+---
+# Writing a Consumer
+
+Consumers are the **asynchronous event processors** of the Entekhab Framework.  
+They listen to messages from the message broker (RabbitMQ, Azure Service Bus, etc.) and orchestrate business operations without blocking the producer — achieving true service decoupling and horizontal scalability.
+
+---
+
+## 🧱 Syntax Insight — Strict Structural Rules
+
+Every consumer **must** obey the following conventions:
+
+| Rule | Requirement | Why It Matters |
+|------|-------------|----------------|
+| 1. Interface Contract | Implement `IConsumerProcessor<TMessage>` | Guarantees uniform processing contract across all consumers and enables automatic discovery & registration |
+| 2. Primary Constructor (C# 12+) | Declare dependencies directly in class signature | Enforces DI at compile-time, eliminates field reassignment anti-pattern |
+| 3. Immutable Dependency Fields | Store injected services in `readonly` fields | Prevents accidental reassignment and supports thread-safety in high-throughput scenarios |
+| 4. Message Type | `TMessage` must be a **generated model** (e.g., `OrganizationModel`) | Leverages Source Generator output → zero manual DTOs, guaranteed consistency with domain entities |
+| 5. Single Responsibility | One consumer → one routing-key family (e.g., `*.AddOrUpdate`) | Keeps logic focused, testable, and easy to scale independently |
+| 6. Namespace Convention | `Entekhab.{Domain}.Services.{BoundedContext}.Consumers` | Prevents naming collisions and aligns with bounded-context discovery |
+| 7. Registration Hook | Must be registered via `AddRMQConsumer<TConsumer>()` in `Program.cs` | Enables auto-subscription and centralized observability |
+
+---
+
+## 🧠 Design & Concept — Patterns in Action
+
+### Core Patterns Embodied
+
+| Pattern | How It Manifests | Benefit |
+|--------|------------------|-------|
+| **Consumer-Processor Pattern** | `IConsumerProcessor<T>` defines the contract | Decouples transport from business logic |
+| **Dependency Injection + Primary Constructor** | Constructor injection with readonly fields | Guarantees lifetime correctness and testability |
+| **Routing-Key as Intent** | `routingKey` drives behavior inside `ProcessMessageAsync` | Turns the broker into a lightweight command/event router |
+| **Fail-Fast + Structured Logging** | Immediate logging + rethrow on unexpected exceptions | Preserves dead-letter queue semantics and observability |
+| **Template Method (partial)** | Common error handling and routing logic can be extracted to a base consumer later | DRY while keeping each consumer explicit |
+
+> This design turns every message into a **fire-and-forget command** with guaranteed exactly-once processing semantics when combined with proper acknowledgments (handled by the framework).
+
+---
+
+## 🔧 Practical Scaffold — Recommended Template
+
+```csharp
+using Entekhab.Core.Providers.RabbitMQ.Interfaces;
+using Entekhab.Core.Logics.Enums;
+using Microsoft.Extensions.Logging;
+using System.Threading.Tasks;
+using Entekhab.Core.Messaging;
+
+namespace Entekhab.Services.Sample.Consumers;
+
+// ➤ Replace "Sample" with your actual bounded context (e.g., Buyer, Invoice, TaxDeclaration)
+public class SampleEntityConsumer(
+    ILogger<SampleEntityConsumer> logger,
+    ISampleEntityLogic logic) : IConsumerProcessor<SampleEntityModel>
+{
+    private readonly ILogger<SampleEntityConsumer> _logger = logger;
+    private readonly ISampleEntityLogic _logic = logic;
+
+    public async Task ProcessMessageAsync(
+        SampleEntityModel message,
+        string routingKey,
+        object? sender,
+        BasicDeliverEventArgs eventArgs)
+    {
+        try
+        {
+            switch (routingKey)
+            {
+                case RoutingKeys.SampleEntity.AddOrUpdate:
+                    var result = await _logic.InsertOrUpdateAsync(message);
+                    if (result.Status != OperationResultStatus.Successful)
+                    {
+                        _logger.LogError(
+                            ErrorCode.SampleEntitySaveFailed,
+                            "Failed to save SampleEntity: {Errors}",
+                            result.AllMessages);
+                    }
+                    break;
+
+                case RoutingKeys.SampleEntity.Delete:
+                    var deleteResult = await _logic.SoftDeleteAsync(message.SampleEntityId);
+                    if (deleteResult.Status != OperationResultStatus.Successful)
+                    {
+                        _logger.LogError(
+                            ErrorCode.SampleEntityDeleteFailed,
+                            "Failed to delete SampleEntity {Id}: {Errors}",
+                            message.SampleEntityId, deleteResult.AllMessages);
+                    }
+                    break;
+
+                default:
+                    _logger.LogWarning("Unhandled routing key: {RoutingKey}", routingKey);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                ErrorCode.UnknownConsumerError,
+                "Unexpected error in SampleEntityConsumer for routingKey {RoutingKey}: {Message}",
+                routingKey, ex.Message);
+
+            // Important: rethrow to trigger NACK + Dead-Letter if configured
+            throw;
+        }
+    }
+}
+```
+
+### Key Improvements in the Scaffold
+- Uses `switch` instead of `if` → scales cleanly to 5–10 routing keys
+- `async/await` all the way → never blocks thread pool
+- Structured logging with meaningful `ErrorCode` constants
+- Explicit routing-key constants via `RoutingKeys` static class (recommended)
+- Clear separation of success vs. business-error vs. unexpected-exception paths
+
+---
+
+## 🎓 Educational Notes
+
+| Concept | Why You Should Care |
+|-------|---------------------|
+| **Idempotency** | Consumers are often retried. Design `InsertOrUpdate` operations to be idempotent (use natural keys or upsert semantics). |
+| **Dead-Letter Queues** | Never swallow exceptions silently — always rethrow unexpected ones so the framework can move the message to DLQ. |
+| **Backpressure** | Avoid long-running synchronous work. Offload heavy tasks to background workers if needed. |
+| **Testing** | Mock `ISampleEntityLogic` and verify that correct methods are called for each routing key — no need to spin up RabbitMQ. |
+| **Observability** | Always include `routingKey` and message identifiers in logs — critical for distributed tracing. |
+
+By following this exact structure, you get:
+- Zero-boilerplate message handling
+- Compile-time safety
+- Full traceability
+- Seamless horizontal scaling
+
+Now go build bulletproof, observable, and maintainable consumers! 🚀

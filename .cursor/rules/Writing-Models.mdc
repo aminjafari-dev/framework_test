@@ -1,0 +1,142 @@
+---
+alwaysApply: true
+---
+# Writing a Model
+
+Models act as the universal data carriers throughout the **Entekhab Framework** — they flow between API controllers, application services, message queues, background workers, and Excel import/export pipelines.  
+A well-defined model eliminates mapping boilerplate, guarantees contract stability, and enables compile-time generation of repetitive code.
+
+---
+
+## 🧱 Syntax Insight — The Four Model Categories & Their Strict Rules
+
+| Category             | Physical File? | Inheritance / Declaration                                 | Key Rules & Conventions                                                                                 | Purpose                                                                 |
+|----------------------|----------------|-----------------------------------------------------------|----------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------|
+| **Generated Models** | No             | Auto-generated → inherit from `ModelBase<TEntity, TKey>`  | Never create manually. Fully driven by your `partial record` entity.                                    | CRUD operations, API responses, queries                                 |
+| **Custom Models**    | Yes            | Plain `class` or `record` (your choice)                   | No inheritance required. Use only when you need a shape that doesn’t match any entity.                  | Ad-hoc view models, complex responses, aggregation DTOs                |
+| **Message Models**   | Yes            | Must be `partial record`                                  | Enables source-generator to inject metadata, routing keys, versioning, etc.                             | RabbitMQ, MassTransit, Azure Service Bus contracts                     |
+| **Excel Models**     | Yes            | Must inherit from `ModelBase<TEntity, TKey>`              | Mandatory `[ExportToExcel]` / `[ImportFromExcel]` attributes with explicit `ColumnIndex` or `ColumnName` | Import/Export via Excel, bulk operations                               |
+
+### Mandatory Conventions (Enforced by Analyzers & Generators)
+
+1. **Namespace Pattern**  
+   Always: `Entekhab.<Domain>.Services.<BoundedContext>.Models`  
+   Example: `Entekhab.Tax.Services.Buyer.Models`
+
+2. **Never Use `default!` on Strings in Records**  
+   Prefer explicit empty defaults to preserve nullability warnings:  
+   ```csharp
+   public string Name { get; set; } = string.Empty;   // Good
+   public string Name { get; set; } = default!;       // Avoid
+   ```
+
+3. **Message Models → Always `partial record`**  
+   The generator injects:
+   - MessageId, CorrelationId, Timestamp
+   - RoutingKey & Exchange name constants
+   - Serialization metadata
+
+4. **Excel Models → Column Order Must Be Deterministic**  
+   Always specify `ColumnIndex` (1-based) or `ColumnName`. Never rely on reflection order.
+
+5. **All Public Properties Must Be Init-able or Have Default Values**  
+   This guarantees safe object initialization in background jobs and message deserialization scenarios.
+
+---
+
+## 🧠 Design Concept — Why This Structure Exists
+
+### Core Patterns in Action
+
+| Pattern                        | How It Manifests in Models                                                                 |
+|--------------------------------|--------------------------------------------------------------------------------------------|
+| **Convention over Configuration** | Source generator reads entity → produces `Model`, `NewModel`, `UpdateModel`, `LookupModel` automatically |
+| **Open/Closed + Partial Types**   | Your hand-written `partial record` stays untouched while generator extends it at compile time |
+| **Contract-First Messaging**      | `partial record` message contracts allow generator to inject routing & versioning metadata |
+| **Vertical Slice Alignment**      | One bounded context → one `Models` folder → zero cross-namespace pollution               |
+
+> Result: 95% of DTOs disappear from the codebase.  
+> You only write code when you truly need a custom shape.
+
+---
+
+## 🔧 Practical Scaffold — Real-World Examples
+
+### 1. Generated Model (You never write this)
+```csharp
+// This file does NOT exist in your solution — it is generated at compile time
+public partial record BuyerInformationModel : ModelBase<BuyerInformation, Guid>
+{
+    public Guid BuyerInformationId { get; set; }
+    public int Code { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public Buyer.Enums.GeneralEnum BuyerType { get; set; }
+    public IReadOnlyList<VatRateModel> VatRates { get; set; } = [];
+}
+```
+
+### 2. Custom Model (Hand-written when needed)
+```csharp
+namespace Entekhab.Tax.Services.Buyer.Models;
+
+public record BuyerSummaryModel
+{
+    public Guid Id { get; init; }
+    public string DisplayName { get; init; } = string.Empty;
+    public int TotalTransactions { get; init; }
+    public decimal TotalTaxAmount { get; init; }
+}
+```
+
+### 3. Message Model (Contract for Event Bus)
+```csharp
+namespace Entekhab.Tax.Services.Buyer.Models;
+
+public partial record BuyerCreatedMessage
+{
+    public Guid BuyerId { get; init; }
+    public string NationalCode { get; init; } = string.Empty;
+    public string EconomicCode { get; init; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.UtcNow;
+}
+```
+
+### 4. Excel Model (Bulk Import/Export)
+```csharp
+using Entekhab.Core.Extensions.Attributes;
+using Entekhab.Core.Logics.Models;
+using Entekhab.Tax.Services.Buyer.Entities;
+
+namespace Entekhab.Tax.Services.Buyer.Models;
+
+[ExportToExcel(SheetName = "Buyers")]
+public record BuyerExcelModel : ModelBase<BuyerInformation, Guid>
+{
+    [ExportToExcel(DisplayName = "کد خریدار")]
+    [ImportFromExcel(ColumnIndex = 1)]
+    public string Code { get; set; } = string.Empty;
+
+    [ExportToExcel(DisplayName = "نام خریدار")]
+    [ImportFromExcel(ColumnIndex = 2)]
+    public string Name { get; set; } = string.Empty;
+
+    [ExportToExcel(DisplayName = "نوع خریدار")]
+    [ImportFromExcel(ColumnIndex = 3)]
+    public Buyer.Enums.GeneralEnum BuyerType { get; set; } = Buyer.Enums.GeneralEnum.None;
+}
+```
+
+---
+
+## 🎓 Educational Notes
+
+| Concept                          | Why It Matters in Entekhab Framework                                                                      | Real-World Analogy                              |
+|----------------------------------|------------------------------------------------------------------------------------------------------------|-------------------------------------------------|
+| **Source Generators**            | Eliminate 400+ DTO files per project → compile-time safety, zero runtime cost                             | Like Swagger code-gen but for internal layers   |
+| **`partial record` for messages**| Allows generator to inject routing keys, headers, and versioning without touching your contract          | Contract + OpenAPI extensions in one file       |
+| **`ModelBase<TEntity, TKey>`**   | Provides `ToEntity()`, `PatchEntity()`, `MapFromEntity()` extensions automatically                        | AutoMapper Profile on steroids, but compile-time|
+| **Excel attributes**             | Guarantees column order even after refactoring → prevents silent import bugs                              | Strongly-typed CSV mapping                      |
+
+Master these four model types and you will never write another manual mapping class again.
+
+--- 

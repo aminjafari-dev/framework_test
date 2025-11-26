@@ -1,0 +1,146 @@
+---
+alwaysApply: true
+---
+# Writing a Global Shared Library  
+**Entekhab.Global** – Cross-Cutting Concerns & Framework-Wide Utilities
+
+This project is the **single source of truth** for all horizontal functionalities that must be available throughout the entire solution without creating circular dependencies.  
+It contains only **pure, stateless, framework-level** tools and conventions.
+
+---
+
+## 🧱 Syntax Insight — Core Rules & Conventions
+
+| Rule | Why It Exists | Correct Example | Forbidden |
+|------|---------------|------------------|----------|
+| **No business entities** | Keeps the project free of domain coupling | `ApplicationSettings`, `DictionaryStringObjectJsonConverter` | `BuyerInformation`, `Invoice` |
+| **Immutable configuration objects** | Guarantees thread-safety & testability | `public record ApplicationSettings(...)` | Mutable classes with setters |
+| **All public types must be `sealed` or `static`** | Prevents unwanted inheritance in a global toolbox | `public sealed class KebabCasePropertyNamingPolicy` | Open inheritance hierarchies |
+| **Never reference any service/project except Entekhab.Core** | Preserves architectural purity | References only `Entekhab.Core` | References `Entekhab.Services.*` |
+| **Naming policies & converters must inherit from framework base classes** | Ensures compatibility with System.Text.Json pipeline | `class KebabCasePropertyNamingPolicy : JsonNamingPolicy` | Custom ad-hoc logic |
+| **Localization interfaces must extend Microsoft standards** | Seamless integration with ASP.NET Core IStringLocalizer | `ISharedLocalizer : IStringLocalizer` | Custom unrelated interfaces |
+
+---
+
+## 🧠 Design Concept — Architectural Role & Patterns
+
+### 1. **Horizontal Layer (Cross-Cutting Concerns)**
+This project embodies the **Infrastructure-as-a-Horizontal-Layer** pattern.  
+Every feature here is orthogonal to vertical domains (Buyer, Tax, Invoice, …) and must remain completely decoupled.
+
+### 2. **Convention Over Configuration**
+Tools like `KebabCasePropertyNamingPolicy` and `DictionaryStringObjectJsonConverter` enforce **consistent serialization contracts** across all APIs without forcing every team to write the same boilerplate.
+
+### 3. **Shared Resource Ownership**
+`GlobalSharedLocalizer` implements the **Shared Resource Locator** pattern using assembly scanning at startup → multiple bounded contexts can contribute `.resx` files without creating separate localizers.
+
+### 4. **Fail-Fast Error Modeling**
+`ErrorViewModel` follows the **Problem Details for HTTP APIs (RFC 7807)** spirit but remains framework-agnostic, allowing uniform error pages in MVC, Minimal APIs, and Blazor.
+
+> **Pattern Embodied:**  
+> **Global Toolbox + Facade + Adapter Patterns**  
+> The entire project acts as a facade that hides complexity (JSON quirks, localization assembly scanning, naming conventions) behind clean, reusable components.
+
+---
+
+## 🔧 Practical Scaffold — Recommended Implementation Template
+
+### 1. ApplicationSettings (Immutable Record)
+```csharp
+namespace Entekhab.Global.Configuration;
+
+public sealed record ApplicationSettings
+{
+    public string Title { get; init; } = "Entekhab Platform";
+    public string Name { get; init; } = "Entekhab";
+    public string Theme { get; init; } = "Light";
+    public string[] Languages { get; init; } = { "fa-IR", "en-US" };
+    public string UICulture { get; init; } = "fa-IR";
+    public string Culture { get; init; } = "fa-IR";
+    public string MainDomain { get; init; } = "https://entekhab.ir";
+}
+```
+
+### 2. Reusable JSON Converter (Highly Reused)
+```csharp
+namespace Entekhab.Global.Serialization;
+
+public sealed class DictionaryStringObjectJsonConverter : JsonConverter<Dictionary<string, object?>>
+{
+    public override Dictionary<string, object?> Read(...){ ... }
+    public override void Write(...){ ... }
+}
+```
+
+### 3. Shared Localizer Interface & Factory
+```csharp
+namespace Entekhab.Global.Localization;
+
+public interface ISharedLocalizer : IStringLocalizer { }
+
+internal sealed class GlobalSharedLocalizer : ISharedLocalizer
+{
+    private readonly IStringLocalizer _composite;
+    public GlobalSharedLocalizer(IStringLocalizerFactory factory)
+    {
+        // Scans ALL loaded assemblies for *.resx
+        _composite = factory.CreateShared(/* magic */);
+    }
+}
+```
+
+### 4. Error ViewModel (UI-Agnostic)
+```csharp
+namespace Entekhab.Global.Models;
+
+public sealed record ErrorViewModel
+{
+    public string Title { get; init; } = "خطای سرور";
+    public string ShortDescription { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public IReadOnlyList<string> Reasons { get; init; } = Array.Empty<string>();
+    public string? Code { get; init; }
+    public string? RequestId { get; init; }
+    public bool ShowRequestId => !string.IsNullOrEmpty(RequestId);
+}
+```
+
+### 5. Naming Policies (One-Liner Factories)
+```csharp
+namespace Entekhab.Global.Serialization;
+
+public sealed class KebabCasePropertyNamingPolicy : JsonNamingPolicy
+{
+    public override string ConvertName(string name) =>
+        string.Concat(name.Select((x, i) => i > 0 && char.IsUpper(x) ? $"-{char.ToLowerInvariant(x)}" : char.ToLowerInvariant(x).ToString()));
+}
+
+public sealed class SnakeCasePropertyNamingPolicy : JsonNamingPolicy
+{
+    public override string ConvertName(string name) =>
+        Regex.Replace(name, "(?<!^)([A-Z])", "_$1").ToLowerInvariant();
+}
+```
+
+---
+
+## 🎓 Educational Notes — Key Takeaways for Team Members
+
+| Concept | Why You Should Care | Real-World Impact |
+|-------|---------------------|-------------------|
+| **Immutability in configuration** | Prevents hidden bugs in multi-threaded startup | Zero chance of settings being changed after app start |
+| **Custom JsonNamingPolicy** | Guarantees API contract consistency (e.g., frontend expects `kebab-case`) | Eliminates mapping bugs between backend and frontend |
+| **Shared Localizer** | One translation file works in Tax, Buyer, and Identity modules | Drastic reduction in duplicated `.resx` files |
+| **DictionaryStringObjectJsonConverter** | Enables dynamic JSON payloads (plugins, rules engine, audit logs) | No more `JsonDocument` parsing hell |
+| **Sealed + Global scope** | Makes misuse impossible (can't inherit and break invariants) | Long-term maintainability skyrockets |
+
+**Golden Rule:**  
+> **If a piece of code is copied into more than one project → it belongs here.**
+
+By centralizing these utilities in **Entekhab.Global**, we achieve:
+- Zero code duplication
+- Single source of truth for serialization & localization
+- Enforced architectural consistency
+- Faster onboarding (new developers instantly get the "Entekhab way")
+
+This project is the architectural glue that turns a collection of microservices into a cohesive, enterprise-grade platform.

@@ -1,0 +1,147 @@
+---
+alwaysApply: true
+---
+# Writing an Extension Method
+
+Extension methods are a cornerstone of **fluent API design** in the **Entekhab Framework**.  
+They enable clean, readable, and discoverable configuration of services while preserving the **Open/Closed Principle** — extending functionality without modifying existing types.
+
+---
+
+## 🧱 Syntax Insight — Core Rules & Structure
+
+Every extension method in the framework **must** adhere to these strict conventions:
+
+1. **Static Top-Level Class**  
+   The containing class **must be `static`**, `public`, and have a clear, domain-specific name ending with `Extensions`.  
+   Example: `ServiceCollectionExtensions`, `QueryExtensions`, `BuilderExtensions`
+
+2. **Meaningful Namespace**  
+   Always place extensions in a dedicated `.Extensions` sub-namespace under the relevant domain.  
+   ✅ `Entekhab.Services.Buyer.Extensions`  
+   ✅ `Entekhab.Infrastructure.Persistence.Extensions`  
+   This improves discoverability via IntelliSense and prevents namespace pollution.
+
+3. **this Parameter as First Argument**  
+   The extended type **must** be the first parameter and prefixed with `this`.  
+   Use the most specific interface possible (favor interfaces over concrete classes).  
+   ```csharp
+   public static IServiceCollection AddBuyerServices(this IServiceCollection services)
+   public static IQuery<T> ApplyPaging(this IQuery<T> query, int page, int size)
+   ```
+
+4. **Fluent Return Type**  
+   Always return the original builder/instance to enable **method chaining**.  
+   Prefer returning the same type (`this` parameter) unless intentionally breaking the chain.
+
+5. **Guard Clauses & Validation**  
+   Include proper null checks and meaningful exceptions using `ArgumentNullException` or custom framework exceptions.
+
+6. **XML Documentation Mandatory**  
+   Every public extension method must have full `<summary>`, `<param>`, and `<returns>` documentation — consumed by API docs and IntelliSense.
+
+7. **Avoid Overloading Existing Members**  
+   Never define an extension that conflicts with an instance method of the same name on the target type — leads to ambiguity and surprises.
+
+---
+
+## 🧠 Design Concept — Why This Pattern Dominates the Framework
+
+### 🧩 Fluent Interface + Builder Pattern
+Extension methods are the primary vehicle for implementing the **Builder Pattern** in modern .NET (HostBuilder, IServiceCollection, IApplicationBuilder, etc.).
+
+> They transform imperative configuration:
+> ```csharp
+> services.AddSomething();
+> services.ConfigureOptions();
+> services.AddValidation();
+> ```
+> Into a clean, expressive pipeline — exactly how Microsoft designed the generic host.
+
+### 🧩 Discoverability & Separation of Concerns
+Placing extensions in `.Extensions` namespaces keeps core types clean while making enhancements naturally discoverable through IntelliSense.
+
+### 🧩 Testability & Composability
+Each extension is a pure, stateless function — easy to unit test in isolation and combine in any order.
+
+> **Pattern Embodied:**  
+> **Fluent Builder + Extension Method Pattern** (widely used in ASP.NET Core, EF Core, MediatR, etc.)
+
+---
+
+## 🔧 Practical Scaffold — Real-World Template
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Configuration;
+
+namespace Entekhab.Services.Buyer.Extensions
+{
+    /// <summary>
+    /// Provides extension methods for registering Buyer-related services and configurations
+    /// in a fluent and discoverable manner.
+    /// </summary>
+    public static class BuyerServiceExtensions
+    {
+        /// <summary>
+        /// Adds all Buyer domain services, repositories, and logic classes to the service collection.
+        /// This is the recommended entry point for integrating the Buyer module.
+        /// </summary>
+        /// <param name="services">The service collection to extend.</param>
+        /// <param name="configuration">Application configuration for binding options.</param>
+        /// <returns>The original <see cref="IServiceCollection"/> for chaining.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when services or configuration is null.</exception>
+        public static IServiceCollection AddBuyerServices(
+            this IServiceCollection services,
+            IConfiguration configuration)
+        {
+            ArgumentNullException.ThrowIfNull(services);
+            ArgumentNullException.ThrowIfNull(configuration);
+
+            services.AddScoped<IBuyerRepository, BuyerRepository>();
+            services.AddScoped<Logic<BuyerModel, BuyerEntity, Guid>, BuyerLogic>();
+
+            services.Configure<BuyerOptions>(configuration.GetSection("Buyer"));
+
+            return services;
+        }
+
+        /// <summary>
+        /// Adds distributed Redis caching with Buyer-specific conventions and health checks.
+        /// </summary>
+        public static IHostApplicationBuilder AddBuyerDistributedCache(
+            this IHostApplicationBuilder builder)
+        {
+            ArgumentNullException.ThrowIfNull(builder);
+
+            builder.Services.AddStackExchangeRedisCache(options =>
+            {
+                options.Configuration = builder.Configuration.GetConnectionString("Redis");
+                options.InstanceName = "BuyerCache:";
+            });
+
+            builder.Services.AddHealthChecks()
+                           .AddRedis(builder.Configuration.GetConnectionString("Redis")!);
+
+            return builder;
+        }
+    }
+}
+```
+
+---
+
+## 🎓 Educational Notes
+
+| Concept                  | Why It Matters in Entekhab Framework                                      | Real-World Analogy                     |
+|--------------------------|---------------------------------------------------------------------------|----------------------------------------|
+| `this` + static class    | Enables syntax like `services.AddX()` instead of `XService.Add(services)` | jQuery's `$(...).hide()` style         |
+| Fluent return            | Allows long chains: `builder.AddA().AddB().AddC()`                        | LINQ: `.Where(...).OrderBy(...).Select(...)` |
+| Interface-first design   | Supports mocking and multiple implementations                             | Dependency Inversion in action         |
+| `.Extensions` namespace  | Keeps core framework clean, extensions feel "native"                     | Like `System.Linq.Enumerable`         |
+
+**Golden Rule**:  
+If you're writing more than one registration call for a module, **you should have an extension method**.
+
+Master this pattern — it's how the entire Entekhab Framework achieves its signature clean startup and configuration experience.

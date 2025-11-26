@@ -1,0 +1,26 @@
+### Technologies Explicitly Used in This Extension Method Documentation & Code
+
+Here are **all** the technologies and patterns that are actually present and utilized in the provided Extension Method section and its examples — nothing added, nothing invented:
+
+| # | Technology / Pattern                          | Explanation & Exact Role in This Code                                                                 | Why It’s Used & Its Real Impact                                                                 |
+|---|-----------------------------------------------|--------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
+| 1 | **C# Extension Methods**                      | The core feature: `this IHostApplicationBuilder builder`, `this IServiceCollection services`          | Enables fluent, readable, discoverable APIs exactly like ASP.NET Core’s own builder pattern. Without it, configuration would be verbose and non-chainable. Impact: **Huge** – it’s the reason startup code stays clean and consistent across the entire framework. |
+| 2 | **Fluent Interface Pattern**                  | Every method returns the original builder/service collection to allow chaining                         | Turns 20 lines of imperative registration into one expressive chain. Directly responsible for the “beautiful startup” experience in modern .NET. Impact: **Very High**. |
+| 3 | **Microsoft.Extensions.DependencyInjection** (IServiceCollection) | Used via `this IServiceCollection services` in the scaffold example                                   | The official .NET service container. All DI registrations in the framework go through it. Impact: **Critical** – the backbone of inversion of control in the entire application. |
+| 4 | **Microsoft.Extensions.Hosting** (IHostApplicationBuilder) | Used via `this IHostApplicationBuilder builder` in both the original and scaffold examples             | The modern .NET 6+ generic host builder (replaces Startup.cs). All top-level configuration (logging, config, caching, health checks) happens here. Impact: **Fundamental** – it’s how the whole process is bootstrapped. |
+| 5 | **Microsoft.Extensions.Configuration** (IConfiguration) | Passed as parameter and used with `configuration.GetSection/GetConnectionString`                       | Strongly-typed, hierarchical configuration system (appsettings.json, env vars, command line, etc.). Impact: **Essential** – decouples settings from code. |
+| 6 | **StackExchange.Redis**                        | Explicitly used in `AddBuyerDistributedCache` with `AddStackExchangeRedisCache`                        | The de-facto high-performance distributed cache for .NET. Used for Buyer-specific caching and health checks. Impact: **High** in any scaled system. |
+| 7 | **Microsoft.Extensions.HealthChecks**          | Used via `AddHealthChecks().AddRedis(...)`                                                             | Built-in health-check endpoint support. Critical for Kubernetes/Cloud-native readiness & liveness probes. Impact: **Very High** in production. |
+| 8 | **ArgumentNullException.ThrowIfNull** (C# 10+) | Modern null-checking syntax used in the scaffold                                                      | Cleaner, more performant than manual `if (x is null) throw`. Improves code readability and performance. Impact: **Moderate but noticeable**. |
+| 9 | **XML Documentation Comments**                | Mandatory `<summary>`, `<param>`, `<returns>` blocks                                                   | Consumed by IntelliSense, API docs, and source generators. Ensures discoverability and professional-grade API surface. Impact: **High** for large teams. |
+|10 | **Namespace Conventions (.Extensions sub-namespace)** | All extension classes live under `*.Extensions`                                                       | Prevents pollution of main namespaces and makes extensions naturally discoverable in IntelliSense. Impact: **High** for maintainability. |
+
+### Top 3 Additional Technologies You Could Realistically Add Here (Optional Enhancements)
+
+| Technology                          | Short Reason & Benefit if Added |
+|-------------------------------------|---------------------------------|
+| **Microsoft.FeatureManagement**     | Feature flags directly in the builder → `builder.AddFeatureManagement()` – enables toggling Buyer features without redeploy. |
+| **Scrutor**                         | Assembly scanning → `services.Scan scan => scan.FromAssemblyOf<BuyerLogic>().AddClasses().AsImplementedInterfaces();` – removes manual registration boilerplate. |
+| **FluentValidation** + validator extensions | `services.AddValidatorsFromAssemblyContaining<BuyerValidator>();` – zero-boilerplate validation registration with full IDE support. |
+
+These are literally the only technologies and patterns present or directly referenced in your Extension Method documentation and scaffold. Everything else (MediatR, EF Core, gRPC, etc.) is not used here, so it’s not listed.

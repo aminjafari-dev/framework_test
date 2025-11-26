@@ -1,0 +1,153 @@
+---
+alwaysApply: true
+---
+# Writing a Hub
+
+Hubs are the beating heart of **real-time communication** inside the Entekhab Framework.  
+They maintain long-lived, bidirectional connections between clients and the server, enabling instant push notifications, live dashboards, collaborative features, and any scenario that demands sub-second updates.
+
+---
+
+## 🧱 Syntax Insight — Structure & Rules
+
+Every Hub in the Entekhab ecosystem must obey the following strict conventions:
+
+1. **Inheritance**  
+   Must inherit directly from `Microsoft.AspNetCore.SignalR.Hub` (or `Hub<T>` when strong-typed clients are desired).  
+   ➤ This provides the built-in `Clients`, `Context`, and `Groups` APIs that power real-time messaging.
+
+2. **Namespace Discipline**  
+   Always place hubs under a feature-specific namespace ending with `.Hubs`.  
+   ✅ `Entekhab.Services.<Feature>.Hubs`  
+   ❌ Avoid root or generic namespaces like `Entekhab.Hubs`
+
+3. **Class Naming Convention**  
+   Prefer descriptive names that reflect the bounded context or feature:  
+   - `StatementHub`  
+   - `NotificationHub`  
+   - `BuyerLiveUpdateHub`  
+   Avoid generic names like `SignalRHub`, `MainHub`, or `ChatHub` unless truly global.
+
+4. **Authorization Strategy**  
+   - Use `[Authorize]` + policy name for protected hubs.  
+   - Use `[AllowAnonymous]` only when intentionally public (e.g., public status pages).  
+   - Prefer scoped policies over roles when possible (`[Authorize(Policy = "RequireBuyerScope")]`).
+
+5. **Async/Await Everywhere**  
+   All public methods exposed to clients **must** be `async Task` (never `void` or synchronous).  
+   This prevents thread blocking and keeps the SignalR pipeline scalable.
+
+6. **Method Naming**  
+   Client → Server methods should be verbs (imperative):  
+   `JoinStatementGroup`, `SubmitCalculationRequest`, `SubscribeToBuyerUpdates`
+
+7. **Server → Client Contract**  
+   Define a strong-typed client interface in a shared contract project:  
+   ```csharp
+   public interface IStatementHubClient
+   {
+       Task CalculationCompleted(CalculationResult result);
+       Task ProgressUpdate(int percent);
+       Task BuyerDataChanged(BuyerLookup model);
+   }
+   ```
+   Then inherit from `Hub<IStatementHubClient>` — this enables compile-time safety and IntelliSense on the client side.
+
+---
+
+## 🧠 Design Concept — Patterns & Principles in Action
+
+| Pattern / Principle               | How It’s Applied in Hubs                                      | Benefit |
+|-----------------------------------|----------------------------------------------------------------------|---------|
+| **Mediator (via SignalR)**        | Hub acts as a real-time mediator between backend services and UI   | Decouples UI from business logic |
+| **Observer Pattern**              | Clients subscribe → server pushes events                           | Live updates without polling |
+| **Bounded Context Alignment**     | One hub per feature (StatementHub, NotificationHub, etc.)          | Clear ownership & scalability |
+| **Strong-Typed Clients**          | `Hub<T>` + interface contract                                      | Zero magic strings, refactoring safe |
+| **Backpressure Awareness**       | Always `await` when broadcasting to large groups                  | Prevents memory spikes |
+
+---
+
+## 🔧 Practical Scaffold — Recommended Real-World Templates
+
+### 1. Strongly-Typed Protected Hub (Most Common Case)
+```csharp
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.SignalR;
+
+namespace Entekhab.Services.Statement.Hubs
+{
+    [Authorize(Policy = "RequireStatementAccess")]
+    public class StatementHub : Hub<IStatementHubClient>
+    {
+        public override async Task OnConnectedAsync()
+        {
+            var statementId = Context.GetHttpContext()?.Request.Query["statementId"];
+            if (!string.IsNullOrEmpty(statementId))
+                await Groups.AddToGroupAsync(Context.ConnectionId, $"Statement_{statementId}");
+
+            await base.OnConnectedAsync();
+        }
+
+        public async Task SubscribeToProgress(Guid statementId)
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, $"Progress_{statementId}");
+        }
+
+        public async Task UnsubscribeFromProgress(Guid statementId)
+        {
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"Progress_{statementId}");
+        }
+    }
+
+    // Client contract (shared project)
+    public interface IStatementHubClient
+    {
+        Task ProgressUpdate(int percent, string message);
+        Task CalculationCompleted(StatementResult result);
+        Task CalculationFailed(string error);
+    }
+}
+```
+
+### 2. Public Anonymous Hub (Rare — e.g., Health Dashboard)
+```csharp
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.SignalR;
+
+namespace Entekhab.Services.Monitoring.Hubs
+{
+    [AllowAnonymous]
+    public class ServerHealthHub : Hub<IServerHealthClient>
+    {
+        public async Task SubscribeToHealth()
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, "PublicHealth");
+        }
+    }
+
+    public interface IServerHealthClient
+    {
+        Task ServerLoadUpdate(double cpu, double memory);
+        Task ServiceStatusChanged(string serviceName, bool isHealthy);
+    }
+}
+```
+
+---
+
+## 🎓 Educational Notes — Key Takeaways for Team Members
+
+1. **Never use `Clients.All.SendAsync("magicString", ...)`** in new code → always prefer strong-typed hubs.
+2. **Group management is your responsibility** — use `OnConnectedAsync` / `OnDisconnectedAsync` wisely.
+3. **Never block** — avoid `.Result`, `.Wait()`, or heavy CPU work without `Task.Run`.
+4. **Broadcast sparingly** — target specific groups or users whenever possible (`Clients.Group(...)`, `Clients.User(...)`).
+5. **Hubs are transient** — do not store state in fields. Inject scoped services via DI if needed.
+6. **Testing tip**: Hubs can be unit-tested using `HubContext` mocks or the official `Microsoft.AspNetCore.SignalR.Client` test utilities.
+
+By following this standardized structure, we guarantee:
+- Full compile-time safety
+- Clean separation of concerns
+- Maximum performance & scalability
+- Easy onboarding for new developers
+
+Real-time done right — fast, safe, and maintainable. 🚀

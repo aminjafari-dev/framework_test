@@ -1,0 +1,150 @@
+---
+alwaysApply: true
+---
+# Writing a Service
+
+Services in the **Entekhab Framework** are specialized classes designed to encapsulate communication with external systems, primarily HTTP APIs. They act as a bridge between our domain and the outside world, ensuring that external interactions are clean, reusable, and managed centrally.
+
+This guide focuses on creating **Typed HTTP Clients**, the standard pattern for consuming APIs in a robust and testable way.
+
+---
+
+## 🧱 Syntax Insight — Structure & Rules
+
+Every service that communicates with an external API must follow these structural rules:
+
+1.  **Interface-First Design**
+    An interface must be defined for the service (e.g., `IUserProfileClient`).
+    ➤ This enables **Dependency Injection** and allows consumers to be decoupled from the concrete implementation, making testing and maintenance easier.
+
+2.  **Concrete Implementation**
+    A class must implement the defined interface (e.g., `UserProfileClient`). This class contains the actual logic for making HTTP calls.
+
+3.  **Constructor Injection**
+    Dependencies like `HttpClient` and `ILogger` **must** be injected via the constructor.
+    ➤ The `HttpClient` is not a standard `new HttpClient()`; it is provided and managed by **`IHttpClientFactory`** through DI, which is critical for performance and stability.
+
+4.  **Configuration in `Program.cs`**
+    The service must be registered in `Program.cs` using `builder.Services.AddHttpClient<...>()`.
+    ➤ This is where the `BaseAddress`, default headers, and resilience policies (like retries) are configured centrally.
+
+5.  **Asynchronous Methods**
+    All methods that perform network I/O **must** be asynchronous, returning a `Task<T>`. This prevents blocking threads and ensures the application remains responsive.
+
+---
+
+## 🧠 Design & Concept — What Problems This Solves
+
+### 🧩 Why an Interface and a Typed Client?
+This approach implements the **Typed Client Pattern**. Instead of creating `HttpClient` instances manually throughout the codebase, we create a dedicated class whose sole responsibility is to handle communication with a specific API.
+
+&gt; 💡 **Pattern Embodied:**
+&gt; **Facade & Gateway Pattern**
+&gt; The service acts as a simplified **Facade** over the external API, hiding the complexities of HTTP requests, serialization, and error handling. It serves as a **Gateway** to an external bounded context.
+
+### 🧩 What Pain It Solves
+Before this pattern, developers would often:
+- Scatter `HttpClient` logic across different parts of the application.
+- Forget to use `IHttpClientFactory`, leading to socket exhaustion and DNS issues.
+- Hardcode URLs and magic strings, making configuration a nightmare.
+- Lack a central place to add logging, caching, or resilience policies.
+
+Now:
+✅ **One service** owns the API contract.
+✅ **`IHttpClientFactory`** handles the underlying HTTP machinery correctly.
+✅ **Configuration is centralized** in `Program.cs`.
+✅ **Mocking the interface** makes unit testing trivial.
+
+---
+
+## 🔧 Practical Scaffold — Real Example
+
+### 1. The Interface
+Defines the contract for our service.
+```csharp
+// In file: Entekhab.Services.User/Clients/IUserProfileClient.cs
+namespace Entekhab.Services.User.Clients;
+
+public interface IUserProfileClient
+{
+    Task<UserProfileDto?> GetUserByIdAsync(Guid userId, CancellationToken cancellationToken = default);
+}
+
+public record UserProfileDto(Guid Id, string FullName, string Email);
+```
+
+### 2. The Implementation
+Contains the logic to call the external API.
+```csharp
+// In file: Entekhab.Services.User/Clients/UserProfileClient.cs
+namespace Entekhab.Services.User.Clients;
+
+public class UserProfileClient : IUserProfileClient
+{
+    private readonly HttpClient _httpClient;
+    private readonly ILogger<UserProfileClient> _logger;
+
+    public UserProfileClient(HttpClient httpClient, ILogger<UserProfileClient> logger)
+    {
+        _httpClient = httpClient;
+        _logger = logger;
+    }
+
+    public async Task<UserProfileDto?> GetUserByIdAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            // The base address is already configured in Program.cs
+            var response = await _httpClient.GetAsync($"api/users/{userId}", cancellationToken);
+
+            response.EnsureSuccessStatusCode(); // Throws if status code is not 2xx
+
+            return await response.Content.ReadFromJsonAsync<UserProfileDto>(cancellationToken);
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogError(ex, "An error occurred while fetching user profile for user ID {UserId}.", userId);
+            return null;
+        }
+    }
+}
+```
+
+### 3. Registration in `Program.cs`
+Connects the interface, implementation, and `HttpClient` configuration.
+```csharp
+// In file: Program.cs
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddHttpClient<IUserProfileClient, UserProfileClient>(client =>
+{
+    // Get base URL from appsettings.json
+    client.BaseAddress = new Uri(builder.Configuration["ExternalServices:UserProfileApi"]!);
+    client.DefaultRequestHeaders.Add("Accept", "application/json");
+    client.DefaultRequestHeaders.Add("User-Agent", "Entekhab-Framework-Client");
+});
+
+// ... rest of Program.cs
+```
+
+---
+
+## 🎓 Architectural Transfer
+
+- **In Java (Spring):** This is equivalent to creating a `@Service` class that uses `WebClient` or `RestTemplate` (configured via a `Bean`) to communicate with other services. The interface-based design is identical.
+- **In NestJS (Node.js):** This mirrors an `Injectable()` service that injects the built-in `HttpService` (an Axios wrapper). The module system in NestJS handles the registration and configuration, similar to `Program.cs`.
+
+The core idea is universal: abstract external communication into dedicated, injectable services.
+
+---
+
+## 📚 Educational Notes
+
+- **Why `IHttpClientFactory` is Essential:** Never use `new HttpClient()` per request. The factory manages the lifetime of `HttpClientMessageHandler` instances to prevent **socket exhaustion**—a common and critical production issue.
+- **Resilience with Polly:** You can easily add resilience policies like retries and circuit breakers during registration in `Program.cs`.
+  ```csharp
+  .AddPolicyHandler(ResiliencePolicies.GetRetryPolicy())
+  .AddPolicyHandler(ResiliencePolicies.GetCircuitBreakerPolicy());
+  ```
+- **Configuration Best Practices:** Always store external URLs, API keys, and other settings in `appsettings.json` or environment variables. Never hardcode them in the service itself.
+- **Use DTOs, Not Entities:** The models used for API communication (`UserProfileDto` in the example) are **Data Transfer Objects**. They should be simple records or classes that match the JSON payload. **Do not** deserialize directly into your core domain entities to avoid coupling your internal model to an external contract.

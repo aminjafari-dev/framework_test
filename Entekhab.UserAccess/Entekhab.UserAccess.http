@@ -1,0 +1,6 @@
+@Entekhab.UserAccess_HostAddress = http://localhost:5200
+
+GET {{Entekhab.UserAccess_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

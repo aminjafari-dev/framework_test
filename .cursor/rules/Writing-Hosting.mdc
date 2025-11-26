@@ -1,0 +1,144 @@
+---
+alwaysApply: true
+---
+# Hosting & Web Hosting in Entekhab Framework
+
+This document explains the hosting layer of the **Entekhab Framework**, covering both generic application hosting (`Entekhab.Host`) and web-specific hosting (`Entekhab.Host.Web`).  
+It follows the same architectural philosophy as the rest of the framework: **convention over configuration**, **extensibility via extension methods**, and **separation of concerns**.
+
+---
+
+## 🧱 Syntax Insight — Structure & Conventions
+
+| Rule | Why It Exists | Example |
+|------|---------------|---------|
+| All hosting configuration lives in static extension methods on `IServiceCollection` / `IWebHostBuilder` | Keeps `Program.cs` clean and declarative | `builder.ApplicationSettingConfiguration();` |
+| Extension method names are imperative verbs (`Add…`, `Use…`, `Configure…`) | Instantly readable intent | `AddJwtAuthorization()`, `AddSwagger()` |
+| Configuration classes are placed under `Entekhab.Host` or `Entekhab.Host.Web` namespaces | Clear ownership and discoverability | `Entekhab.Host.Web.HostingConfigurations` |
+| Base controllers inherit layered hierarchy | Progressive feature injection without duplication | `EntekhabApiBaseController` → `ApiBaseController` → Generic controllers |
+| Generic controllers use full model separation (`TModel`, `TNewModel`, `TUpdateModel`) | Supports different shapes for Create / Update while keeping List/Detail consistent | `CustomModelApiController<SampleModel, SampleNewModel, SampleUpdateModel, SampleEntity, Guid>` |
+
+---
+
+## 🧠 Design Concept — Patterns & Principles Applied
+
+### 1. **Builder Pattern + Fluent Configuration**
+All hosting setup is done through fluent extension methods → zero boilerplate in `Program.cs`.
+
+### 2. **Layered Base Controllers (Template Method + Inheritance)**
+```text
+EntekhabApiBaseController
+        └── ApiBaseController (adds Auth + UserPrincipal)
+                └── SimpleApiController<TModel,TEntity,TKey>
+                └── CustomModelApiController<TModel,TNew,TUpdate,TEntity,TKey>
+```
+Each level adds cross-cutting concerns (logging, localization, authorization) exactly once.
+
+### 3. **Convention-Based Security**
+- JWT configuration is encapsulated in `AddJwtAuthorization()`
+- Current user is abstracted behind `IUserPrincipal` → testable & replaceable
+- Claims-based resource access via `ResourceAccessModel`
+
+### 4. **Open/Closed & DRY**
+Adding a new web feature (e.g. Rate-Limiting, CORS, HealthChecks) never requires modifying existing projects — just create a new extension method.
+
+---
+
+## 🔧 Practical Scaffold — Real-World Usage
+
+### Minimal `Program.cs` (ASP.NET Core 8+ style)
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+
+// Core Framework Hosting
+builder.ApplicationSettingConfiguration();   // appsettings + DataProtection
+builder.AddLocalizationConfig();            // Multi-language support
+
+// Web-Specific Hosting
+builder.WebConfiguration();                 // Controllers, Views, Routing, etc.
+builder.AddSessionConfig();
+builder.AddProxyServer();
+builder.AddSwagger();
+builder.AddJwtAuthorization();
+
+var app = builder.Build();
+
+app.UseHttpsRedirection();
+app.UseStaticFiles();
+app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapControllers();
+
+app.Run();
+```
+
+### Using Generic Controllers (Zero-Code CRUD)
+```csharp
+[Route("api/sample")]
+public class SampleController : 
+    CustomModelApiController<SampleModel, SampleNewModel, SampleUpdateModel, SampleEntity, Guid>
+{
+    public SampleController(ILogic<SampleModel, SampleEntity, Guid> logic) 
+        : base(logic) { }
+}
+```
+
+### Custom Controller with Extra Behavior
+```csharp
+[Authorize(Policy = "AdminOnly")]
+public class AdvancedSampleController : ApiBaseController
+{
+    private readonly IExampleLogic _logic;
+
+    public AdvancedSampleController(IExampleLogic logic, IUserPrincipal userPrincipal, ILogger<AdvancedSampleController> logger)
+        : base(userPrincipal, logger)
+    {
+        _logic = logic;
+    }
+
+    [HttpPost("special-action")]
+    public async Task<IActionResult> SpecialAction([FromBody] SpecialCommand command)
+    {
+        // Custom business logic here
+        await _logic.DoSomethingSpecial(command);
+        return Ok();
+    }
+}
+```
+
+---
+
+## 🎓 Educational Notes
+
+### Key Takeaways for Architects & Seniors
+
+1. **Hosting is Infrastructure, Not Business Logic**  
+   → Keep `Entekhab.Host*` projects free of domain-specific code.
+
+2. **Prefer Composition of Extension Methods over Inheritance in Startup**  
+   → Each `AddX()` method is independently testable and reusable across microservices.
+
+3. **Base Controllers = Vertical Slicing of Concerns**  
+   - Layer 1: Logging & Localization  
+   - Layer 2: Authentication & Current User  
+   - Layer 3: Generic CRUD (when applicable)  
+   This mirrors Clean Architecture / Vertical Slice principles inside the UI layer.
+
+4. **Never Catch `UIException` in Controllers**  
+   Use the global exception middleware (already registered by `WebConfiguration`) — it automatically converts `UIException` to user-friendly JSON responses.
+
+5. **When to Choose Which Generic Controller?**
+   | Scenario                                 | Recommended Controller                              |
+   |------------------------------------------|-----------------------------------------------------|
+   | Same model for Create = Update           | `SimpleApiController<TModel, TEntity, TKey>`        |
+   | Different Create/Update shapes (common)  | `CustomModelApiController<..., TNewModel, TUpdateModel, ...>` |
+   | Need custom actions or complex auth      | Inherit directly from `ApiBaseController`           |
+
+### Further Reading Inside the Framework
+- `Entekhab.Host → HostingConfigurations.cs`
+- `Entekhab.Host.Web → HostingConfigurations.cs`
+- `Entekhab.Host.Web → Controllers/` folder for base controller implementations
+- `Entekhab.Host.Web → Security/` for JWT & claims pipeline
+
+By following these conventions, any new service or microservice in the Entekhab ecosystem starts with production-ready hosting, security, localization, and Swagger — in under 20 lines of `Program.cs`.

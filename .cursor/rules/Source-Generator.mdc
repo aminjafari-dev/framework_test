@@ -1,0 +1,191 @@
+---
+alwaysApply: true
+---
+# Source Generator
+
+The `Entekhab.SourceGenerator` is a **compile-time meta-programming engine** that eliminates repetitive boilerplate by analyzing your domain entities and emitting fully-typed, production-ready artifacts — all without runtime reflection or performance cost.
+
+---
+
+## 🧱 Syntax Insight — How It Works Under the Hood
+
+### Core Mechanism: **Incremental Source Generator**
+- **Type**: `IIncrementalGenerator` (Roslyn-based).
+- **Trigger**: Activates on any `partial record` inheriting from `EntityBase<TKey>`.
+- **Pipeline**:
+  1. **Syntax Receiver** → Scans compilation for candidate entities.
+  2. **Semantic Analysis** → Validates structure, extracts fields, resolves types.
+  3. **Code Emission** → Generates `.g.cs` files in `obj/Debug/.../generated/` (never hand-edited).
+
+> **Zero runtime dependency** — generated code is pure C#; generator DLL is build-only.
+
+---
+
+### Generated Artifacts Per Entity
+
+| Artifact | Purpose | Inherits From | Key Features |
+|--------|---------|---------------|------------|
+| `SampleEntityModel` | Full representation for UI/API | `ModelBase<SampleEntity, TKey>` | All properties + `Deconstruct`, `PropertyChanged` |
+| `NewSampleEntity` | Creation payload | `NewModelBase<SampleEntity, TKey>` | Only mutable fields; excludes PK |
+| `UpdateSampleEntity` | Patch/update payload | `UpdateModelBase<SampleEntity, TKey>` | Optional properties (`T?`), excludes PK |
+| `SampleEntityLookup` | Lightweight reference | — | Only `Id` + display field (configurable) |
+
+> All models are **partial** → you can extend them manually if needed.
+
+---
+
+### Attribute-Driven Control Flow
+
+Use declarative attributes to fine-tune generation:
+
+```csharp
+[IgnoreGenerator]               // Skip entire class
+[IgnoreModelGenerator]          // Skip from Model only
+[IgnoreNewModelGenerator]       // Exclude field from New model
+[IgnoreUpdateModelGenerator]    // Exclude from Update model
+[IgnorePersianDate]             // Prevent PersianDate wrapper on DateTime
+```
+
+**Placement Flexibility**:
+```csharp
+[IgnoreNewModelGenerator] private string _internalNote = "";
+```
+
+---
+
+## 🧠 Design & Concept — Architectural Impact
+
+### 🧩 **Meta-Programming + Convention Over Configuration**
+- You define **one source of truth**: the entity.
+- Generator enforces **consistency** across layers:
+  - No mismatched property names between entity and DTO.
+  - No forgotten `INotifyPropertyChanged` implementations.
+
+> **Pattern Embodied**: **Generator Pattern + Active Record Lite**
+
+---
+
+### 🧩 **Eliminates Layer Leakage**
+Before:
+```csharp
+// Manual duplication risk
+public class BuyerModel { public string Name { get; set; } }
+```
+Now:
+```csharp
+// Auto-synced, compile-time safe
+public partial class BuyerInformationModel { ... }
+```
+
+> If `_name` changes type → **all models fail to compile** until fixed.  
+> **Fail-fast safety net.**
+
+---
+
+### 🧩 **Supports Clean Architecture**
+```
+Domain (Entities) ──╱╲──► SourceGenerator ──╱╲──► Application (Models, DTOs)
+```
+- Domain remains **pure** — no attributes, no references to generator.
+- Application layer consumes **generated** models — no circular dependencies.
+
+> **Pattern Embodied**: **Layered Code Generation with Isolation**
+
+---
+
+## 🔧 Practical Scaffold — Step-by-Step Integration
+
+### 1. Add Generator to Project
+```xml
+<PackageReference Include="Entekhab.SourceGenerator" Version="1.0.0" />
+```
+
+### 2. Define Minimal Entity
+```csharp
+namespace Sample.Domain.Entities;
+
+public partial record SampleEntity : EntityBase<Guid>
+{
+    public Guid SampleEntityId { get; set; } = Guid.NewGuid();
+
+    private string _title = string.Empty;
+    private int _quantity = 0;
+    private bool _isActive = true;
+    private List<SubItem> _items = new();
+}
+
+public record SubItem(string Name, decimal Price);
+```
+
+### 3. Build → Observe Generated Files
+```
+└── obj/Debug/net8.0/generated/
+    ├── SampleEntityModel.g.cs
+    ├── NewSampleEntity.g.cs
+    ├── UpdateSampleEntity.g.cs
+    └── SampleEntityLookup.g.cs
+```
+
+### 4. Use in Logic Layer
+```csharp
+public partial class SampleEntityLogic : Logic<SampleEntityModel, SampleEntity, Guid>
+{
+    protected override Task BeforeAdd(SampleEntity entity, SampleEntityModel model)
+    {
+        entity._title = model.Title.Trim();
+        return Task.CompletedTask;
+    }
+}
+```
+
+---
+
+## 🎓 Educational Notes
+
+### For Junior Developers
+> **Think of the generator as a smart intern**:  
+> You give it the *blueprint* (entity), it builds the *furniture* (models) exactly to spec — every time.
+
+### For Mid-Level Developers
+> **This is compile-time DI for boilerplate**.  
+> Instead of inheriting from a base class with 50 virtual methods, you **declare structure once**, and behavior is **injected via generation**.
+
+### For Architects
+| Benefit | Evidence |
+|-------|----------|
+| **DRY at Scale** | 1 entity → 4+ models auto-synced |
+| **Type Safety** | Mismatches caught at compile-time |
+| **Extensibility** | Partial classes allow manual overrides |
+| **Performance** | Zero reflection, zero allocation |
+
+### Common Pitfalls & Fixes
+
+| Issue | Cause | Fix |
+|------|-------|-----|
+| Generator not running | Entity not `partial record` | Add `partial` keyword |
+| Property missing in model | Field not prefixed with `_` | Rename: `_myField` |
+| Type resolution error | Enum without full path | Use `Sample.Enums.Status` |
+| Duplicate models | Multiple projects reference generator | Set `<PrivateAssets>all</PrivateAssets>` |
+
+---
+
+## 🔍 Advanced: Customizing via Helpers
+
+### `BaseClassFinder`
+- Reusable syntax receiver pattern.
+- Use to build **your own generators** (e.g., Auto-Mapper profiles).
+
+### `StringExtensions`
+```csharp
+"user_id".ToPascalCase()  // → UserId
+"UserId".ToCamelCase()    // → userId
+```
+
+> Used internally for consistent naming in generated properties.
+
+---
+
+**Summary**:  
+The `Entekhab.SourceGenerator` transforms **one-line entity definitions** into a **full CRUD-ready model ecosystem** — enforcing consistency, reducing errors, and letting you focus on **business logic**, not plumbing.
+
+> **One Truth. Zero Duplication. Infinite Leverage.**

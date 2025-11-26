@@ -1,0 +1,166 @@
+---
+alwaysApply: true
+---
+# Writing a Custom Attribute
+
+Custom attributes are the cornerstone of **declarative programming** in the Entekhab Framework.  
+They allow you to attach metadata and behavior directly to types, properties, or methods — enabling the framework (and your own source generators) to react at compile-time or runtime without invasive code.
+
+---
+
+## 🧱 Syntax Insight — Strict Structural Rules
+
+Every custom attribute in the framework **must** adhere to these conventions:
+
+1. **Inheritance from `System.Attribute`**  
+   All custom attributes **must inherit** directly from `System.Attribute`.  
+   This is non-negotiable — it’s how the CLR recognizes your class as an attribute.
+
+2. **Sealed Class**  
+   Always declare the attribute as `sealed`.  
+   Why: Attributes are metadata, not meant for further inheritance. Sealing improves performance and clarity.
+
+3. **Explicit `[AttributeUsage]` Decoration**  
+   Every custom attribute **must** be decorated with `[AttributeUsage(...)]` that explicitly defines:
+   - `AttributeTargets` (where it can be applied)
+   - `Inherited = true/false`
+   - `AllowMultiple = true/false`
+
+   Never omit or use default values — clarity and safety come first.
+
+4. **Naming Convention**  
+   Attribute class name **must end with `Attribute`** (e.g., `DisplayOrderAttribute`, `ValidateWithAttribute`).  
+   This is the universal .NET convention and enables clean usage syntax:
+   ```csharp
+   [DisplayOrder(5)]  // not [DisplayOrderAttribute(5)]
+   ```
+
+5. **Immutable Backing Fields**  
+   Use `readonly` private fields (or `init`-only properties in C# 9+) for values passed via constructor.  
+   Attributes should be immutable after construction.
+
+6. **Public Read-Only Properties or Positional Parameters**  
+   Expose values via:
+   - Public get-only properties (preferred for named access), or
+   - Positional constructor parameters (recorded automatically by the compiler)
+
+7. **Namespace Discipline**  
+   Place attributes in a dedicated `.Attributes` sub-namespace under the relevant domain:
+   ```
+   Entekhab.Services.Buyer.Attributes
+   Entekhab.Common.Validation.Attributes
+   Entekhab.Infrastructure.Security.Attributes
+   ```
+
+---
+
+## 🧠 Design Concept — Why This Matters
+
+### 🎯 Declarative > Imperative
+Instead of scattering behavior across services or handlers, you declare intent once — at the point of use:
+```csharp
+[Cache(Duration = 300)]
+public partial record Product { ... }
+```
+The framework reads this metadata and automatically wires caching — no manual registration required.
+
+### 🎯 Enables Source Generators & Analyzers
+Well-structured attributes are machine-readable.  
+Our source generators scan `[AttributeUsage]`, constructor parameters, and property types to auto-generate:
+- Validation logic
+- Serialization order
+- Mapping rules
+- API documentation
+- UI metadata
+
+Poorly written attributes break this automation pipeline.
+
+> **Pattern Embodied:**  
+> **Metadata-Driven Architecture + Marker Interface Pattern (via attributes)**  
+> Combined with **Compile-Time Code Generation**
+
+---
+
+## 🔧 Practical Scaffold — Real-World Examples
+
+### Example 1: Positional + Read-Only Property (Most Common)
+```csharp
+using System;
+
+namespace Entekhab.Common.Serialization.Attributes
+{
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Property, Inherited = false, AllowMultiple = false)]
+    public sealed class JsonPropertyOrderAttribute : Attribute
+    {
+        private readonly int _order;
+
+        public JsonPropertyOrderAttribute(int order)
+        {
+            _order = order >= 0 ? order : throw new ArgumentOutOfRangeException(nameof(order));
+        }
+
+        public int Order => _order;
+    }
+}
+```
+Usage:
+```csharp
+[JsonPropertyOrder(1)]
+public string Name { get; set; }
+```
+
+### Example 2: Named Parameters via Properties
+```csharp
+[AttributeUsage(AttributeTargets.Property, AllowMultiple = false)]
+public sealed class ValidateWithAttribute : Attribute
+{
+    public Type ValidatorType { get; }
+
+    public ValidateWithAttribute(Type validatorType)
+    {
+        ValidatorType = validatorType ?? throw new ArgumentNullException(nameof(validatorType));
+    }
+
+    public string? ErrorMessage { get; set; }
+}
+```
+Usage:
+```csharp
+[ValidateWith(typeof(IranNationalIdValidator), ErrorMessage = "Invalid national code")]
+public string NationalId { get; init; }
+```
+
+### Example 3: AllowMultiple = true (e.g., Multiple Validators)
+```csharp
+[AttributeUsage(AttributeTargets.Property, AllowMultiple = true)]
+public sealed class RuleAttribute : Attribute
+{
+    public string RuleName { get; }
+    public string? Parameters { get; set; }
+
+    public RuleAttribute(string ruleName)
+    {
+        RuleName = !string.IsNullOrWhiteSpace(ruleName)
+            ? ruleName
+            : throw new ArgumentException("Rule name is required", nameof(ruleName));
+    }
+}
+```
+
+---
+
+## 🎓 Educational Notes
+
+| Concept                  | Why It’s Important in Entekhab Framework                                      | Common Mistake                                  |
+|--------------------------|-------------------------------------------------------------------------------|-------------------------------------------------|
+| `sealed`                 | Prevents unintended inheritance and improves JIT optimization                | Forgetting `sealed` → potential misuse         |
+| `[AttributeUsage]`       | Source generators rely on this to know where your attribute is valid          | Omitting → ambiguous or silent failures         |
+| `readonly` fields        | Guarantees immutability of attribute state (required by reflection tools)     | Using mutable fields → unpredictable behavior  |
+| Ending with `Attribute`  | Enables clean syntax `[MyRule]` instead of `[MyRuleAttribute]`                | Naming without suffix → ugly usage syntax       |
+| Proper namespace         | Keeps solution explorable and avoids naming conflicts                        | Dumping all attributes in one folder            |
+
+**Golden Rule:**  
+Think of a custom attribute as a **contract between you and the framework**.  
+If you break the structure, the framework (or future developers) will break silently.
+
+Write attributes like you’re writing public APIs — because in a metadata-driven system, they **are** the API.

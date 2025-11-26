@@ -1,0 +1,126 @@
+---
+alwaysApply: true
+---
+# Writing an Entity
+
+Entities are the foundation of the **Entekhab Framework** domain layer.  
+They represent real business objects whose structure dictates the entire pipeline — from Models to API DTOs.
+
+---
+
+## 🧱 Syntax Insight — Structure & Rules
+
+Every entity must strictly follow these structural rules:
+
+1. **Inheritance**  
+   Each entity **must inherit** from `EntityBase<TKey>` — where `TKey` is the type of its primary key.  
+   ➤ This ensures uniform behavior for persistence, equality, and event notifications.
+
+2. **Partial Record Declaration**  
+   Entities **must be declared as `partial record`**, not class.  
+   Why:  
+   - `record` gives immutability semantics and built-in equality comparison.  
+   - `partial` enables the **Source Generator** to extend your entity safely by injecting auto‑generated models (`Model`, `New`, `Update`, `Lookup` etc.) without modifying developer code.  
+   📘 This design directly applies the **Open/Closed Principle**— your entity is *open for extension, closed for modification.*
+
+3. **Primary Key Naming**  
+   The key property must be public and named `<EntityName>Id`.  
+   Example:  
+   `BuyerInformation → BuyerInformationId`  
+   📍 This naming convention allows the Source Generator to automatically detect the key for model creation and database binding.
+
+4. **Namespace Rules**  
+   Namespace must not equal entity name.  
+   ❌ `namespace BuyerInformation { ... }`  
+   ✅ `namespace Entekhab.Services.Buyer.Entities { ... }`  
+   This avoids reflection conflicts during generator analysis and class mapping.
+
+5. **Private Fields with `_` Prefix**  
+   Every non-key property must be declared as a private field starting with `_` and lowercase.  
+   Example:  
+   `_name`, `_postalCode`, `_vatRates`  
+   These are automatically converted by the `SourceGenerator` into corresponding public model properties.  
+
+6. **Default Initialization for Required Fields**  
+   All fields should have safe defaults (empty strings, new lists, or default enums).  
+   This ensures that the generated models don’t produce nullability or mapping errors.
+
+7. **Enum Values with Full Class Path**  
+   When referencing enums (both in type declarations and default values), always specify the complete path (e.g., `Buyer.Enums.GeneralEnum.First`), so the generator can resolve type declarations correctly.  
+   Example:  
+   ✅ `private Buyer.Enums.GeneralEnum _buyerType = Buyer.Enums.GeneralEnum.None;`  
+   ❌ `private GeneralEnum _buyerType = GeneralEnum.None;`
+
+---
+
+## 🧠 Design & Concept — What Problems This Solves
+
+### 🧩 Why `record partial`?
+Because entities in modern architectures must be:
+- **Immutable** when exposed (records give value-based equality & immutability).
+- **Extendable** for tooling (partial enables injection by generators and metadata expansion).
+
+This removes the need for manually written DTOs or property change handlers;  
+instead, **meta-programming** (Source Generator) handles it at compile-time — cheaper, safer, and 0 runtime overhead.
+
+> 💡 **Pattern Embodied:**  
+> **Template Method + Meta‑Programming Pattern**  
+> The Source Generator defines the *template* for all CRUD models; your entity just defines the *variation steps.*
+
+---
+
+### 🧩 Why `EntityBase<TKey>`?
+Shared logic like identity, version tracking, and event hooks (BeforeAdd, AfterSave) is implemented in `EntityBase`.  
+Instead of duplicating these in every entity, inheritance gives a single, consistent foundation.
+
+> 💡 **Pattern Embodied:**  
+> **Inheritance for Cross‑Cutting Concerns (Base Entity Pattern)**  
+> This ensures consistent behavior across persistence layers and event pipelines.
+
+---
+
+### 🧩 What Pain It Solves
+Before this approach, developers had to:
+- Manually write 3‑4 DTO classes for each entity.
+- Track property changes by hand.
+- Duplicate identity and equality logic.
+- Update model layers whenever the entity changed.
+
+Now:
+✅ one `partial record` → the generator builds `Model`, `NewModel`, and `UpdateModel` automatically.  
+✅ Error-prone mapping disappears.  
+✅ Consistency guaranteed.
+
+---
+
+## 🔧 Practical Scaffold — Real Example
+
+### 🪣 Example Entity
+```csharp
+using Entekhab.Core.Persistence.Domain;
+
+namespace Entekhab.Tax.Services.Buyer.Entities
+{
+public partial record BuyerInformation : EntityBase<Guid>
+{
+public Guid BuyerInformationId { get; set; } = Guid.NewGuid();
+
+private int _code = 0;
+private string _name = string.Empty;
+private Buyer.Enums.GeneralEnum _buyerType = Buyer.Enums.GeneralEnum.None;
+private List<VatRate> _vatRates = new();
+}
+
+public enum GeneralEnum
+{
+None = 0,
+First = 1,
+Second = 2
+}
+
+public class VatRate
+{
+public string StartDate { get; set; } = string.Empty;
+public string? EndDate { get; set; }
+public int VatRatePercent { get; set; } = 10;
+}

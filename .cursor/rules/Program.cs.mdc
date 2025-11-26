@@ -1,0 +1,143 @@
+---
+alwaysApply: true
+---
+# Writing a Program.cs
+
+The `Program.cs` file is the **heartbeat** of your Entekhab Framework application — the single entry point where the entire dependency graph and HTTP/SignalR pipeline are born.
+
+It follows the modern minimal hosting model introduced in .NET 6+, but enhanced with powerful **fluent extensions** unique to the Entekhab ecosystem.
+
+---
+
+## 🧱 Syntax Insight — Structure & Golden Rules
+
+Every `Program.cs` must strictly respect the following immutable structure:
+
+```csharp
+// 1. Builder Creation & Framework Fluents
+var builder = WebApplication.CreateBuilder(args)
+    .ApplicationSettingConfiguration()   // Always first
+    .AddLocalizationConfig()
+    .UseMongoDb()
+    .AddLogicService()
+    .AddJwtAuthorization()
+    .AddRedisCacheExtension()
+    .AddRabbitMQConnection()
+    .WebConfiguration();                // Optional web-specific defaults
+
+// 2. Manual Registrations (your domain-specific services)
+builder.Services.AddScoped<IExampleService, ExampleService>();
+builder.Services.AddScoped<ExamplePublisher>();
+builder.Services.AddRMQConsumer<ExampleEventConsumer>();
+
+// 3. Build & Pipeline Configuration
+var app = builder.Build();
+
+app.UseSwagger();
+app.UseSwaggerUI();
+app.UseCors("AllowAll");                     // or your named policy
+app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapControllers();
+app.MapHub<NotificationHub>("/hubs/notification");
+
+app.Run();
+```
+
+### Mandatory Ordering Rules (Never Break!)
+
+| Order | Method Group                                 | Reason                                                                                  |
+|------|----------------------------------------------|------------------------------------------------------------------------------------------|
+| 1    | `.ApplicationSettingConfiguration()`        | Must be first — loads appsettings.json + environment overrides before anything else    |
+| 2    | All other `.Add...()` fluent extensions      | They internally register options, validators, health checks, etc.                       |
+| 3    | Manual `builder.Services.Add...` registrations| Your services may depend on framework services already registered                        |
+| 4    | `builder.Build()`                            | Freezes the container                                                                    |
+| 5    | Middleware pipeline (`app.Use...`)           | Order matters: Swagger → CORS → Routing → AuthN → AuthZ → Endpoints                     |
+
+> Violation of this order is the #1 cause of "options not bound", "service not registered", or "null injection" bugs.
+
+---
+
+## 🧠 Design Concept — Patterns at Play
+
+| Pattern                        | How Entekhab Implements It                                                                                   |
+|--------------------------------|--------------------------------------------------------------------------------------------------------------|
+| **Builder Pattern**            | Fluent chain (`.UseMongoDb().AddLogicService()...`) returns the same builder for method chaining           |
+| **Convention over Configuration** | Calling `.AddLogicService()` automatically scans and registers every `Logic<,,>` in your assemblies      |
+| **Inversion of Control (IoC)** | All framework components are registered as services — your code never does `new MongoClient()` manually   |
+| **Template Method**            | `WebConfiguration()` internally applies a battle-tested middleware order you should never override       |
+
+---
+
+## 🔧 Practical Scaffold — Complete Real-World Example
+
+```csharp
+using Entekhab.Framework.Extensions;
+
+var builder = WebApplication.CreateBuilder(args)
+
+// ── Framework Core Configuration (Never change order) ──────────────────
+    .ApplicationSettingConfiguration()       // 1. Settings + Environment
+    .AddLocalizationConfig()                // 2. Multi-language support
+    .UseMongoDb()                            // 3. MongoDB + Conventions
+    .AddLogicService()                       // 4. Auto-registers all Logic<,,>
+    .AddJwtAuthorization()                  // 5. JWT + Policy-based auth
+    .AddRedisCacheExtension()               // 6. Distributed cache
+    .AddRabbitMQConnection()                // 7. MassTransit + RMQ
+    .WebConfiguration();                    // 8. Health checks, logging, etc.
+
+// ── Your Domain-Specific Registrations ───────────────────────────────────
+builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddScoped<UserCreatedPublisher>();
+builder.Services.AddRMQConsumer<UserCreatedConsumer>();
+
+// ── Optional Third-Party or Advanced Features ───────────────────────────
+builder.Services.AddSignalR();
+builder.Services.AddCors(options =>
+    options.AddPolicy("AllowAll", p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
+
+var app = builder.Build();
+
+// ── Middleware Pipeline (Strict Order!) ────────────────────────────────
+app.UseSwagger();
+app.UseSwaggerUI(c => c.SwaggerEndpoint("/swagger/v1/swagger.json", "Entekhab API V1"));
+
+app.UseCors("AllowAll");
+app.UseRouting();
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapControllers();
+app.MapHub<NotificationHub>("/hubs/notification");
+
+app.Run();
+```
+
+---
+
+## 🎓 Educational Notes
+
+1. **Why fluent extensions instead of manual `services.AddX()` everywhere?**  
+   → Reduces boilerplate, enforces correct order, and guarantees that framework-wide options (connection strings, serializers, conventions) are bound exactly once.
+
+2. **Can I skip `.WebConfiguration()`?**  
+   → Yes, but you lose automatic health checks, structured logging filters, and default exception handling. Only skip it if you want 100% manual control.
+
+3. **What does `.AddLogicService()` actually do under the hood?**  
+   → Scans all assemblies → finds every non-abstract `Logic<TModel,TEntity,TKey>` → registers it as scoped → wires up generic repository + unit of work automatically.
+
+4. **Never call `new()` on a service inside `Program.cs`**  
+   → The whole point of DI is lifetime management. Instantiating manually breaks scoping, logging, and testability.
+
+5. **Best Practice Tip**  
+   Move all manual registrations into extension methods inside an `Infrastructure` or `CompositionRoot` project:
+   ```csharp
+   builder.Services.AddApplicationServices();
+   builder.Services.AddInfrastructure();
+   ```
+   Keeps `Program.cs` clean and readable.
+
+Now your `Program.cs` is not just working — it’s **architecturally perfect**, maintainable, and fully aligned with Entekhab Framework philosophy. 🚀

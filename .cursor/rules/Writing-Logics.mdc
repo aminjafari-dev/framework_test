@@ -1,0 +1,140 @@
+---
+alwaysApply: true
+---
+# Writing a Logic Class
+
+The **Logic** layer is the single source of truth for all business rules in the Entekhab Framework.  
+It orchestrates persistence, enforces domain invariants, coordinates cross-entity behavior, and fully decouples controllers from data access.
+
+---
+
+## 🧱 Syntax Insight — Non-Negotiable Conventions
+
+| Rule                                 | Required Syntax                                                                                   | Why It Matters                                           |
+|--------------------------------------|---------------------------------------------------------------------------------------------------|----------------------------------------------------------|
+| Inheritance                          | `class XLogic : Logic<TModel, TEntity, TKey>`                                                     | Full CRUD + event pipeline + transaction management     |
+| Interface                            | Implements `IXLogic` placed in `Logics/Interfaces`                                                | Clean DI & testability                                   |
+| Constructor Injection                | Only dependencies allowed: `IPersistence<>`, `ILogger<>`, `IStringLocalizer<>`, other Logics      | Full IoC compliance                                      |
+| Hook Methods                         | Prefer `protected override async Task On...Async(...)` over event subscription                  | Deterministic order, easier debugging                    |
+| Async/Await                          | Every override that touches DB/IO must be `async Task`                                            | Non-blocking, cancellation-aware                        |
+| Namespace                            | `Entekhab.[Domain].Services.[Feature].Logics`                                                     | Reflection & generator safety                            |
+
+---
+
+## 🧠 Full List of Available Extension Points (Must Know)
+
+The base `Logic<TModel, TEntity, TKey>` exposes exactly these 16 virtual events/hooks:
+
+### Single-Entity Operations
+| Hook                     | Trigger Moment                                 | Typical Use Cases                                      |
+|--------------------------|------------------------------------------------|--------------------------------------------------------|
+| `BeforeSave`             | Before Add or Update (single)                  | Common validation, audit prep, shared logic            |
+| `AfterSave`              | After Add or Update (single) succeeded         | Publish domain events, cache invalidation, notifications |
+| `BeforeAdd`              | Before a new entity is inserted                | Generate codes, set defaults, duplicate checks         |
+| `AfterAdd`               | After a new entity was successfully inserted  | Send welcome email, start workflows                    |
+| `BeforeUpdate`           | Before an existing entity is updated           | Concurrency checks, change tracking                    |
+| `AfterUpdate`            | After an existing entity was updated          | Sync related aggregates, audit changes                 |
+| `BeforeDelete`           | Before an entity is deleted                    | Soft-delete logic, prevent deletion if referenced      |
+| `AfterDelete`            | After an entity was successfully deleted       | Clean up related data, fire Domain Event               |
+
+### Bulk Operations (exactly the same lifecycle, but for collections)
+| Hook                     | Trigger Moment                                 |
+|--------------------------|------------------------------------------------|
+| `BeforeBulkSave`         | Before any bulk Add/Update                     |
+| `AfterBulkSave`          | After bulk Add/Update completed                |
+| `BeforeBulkAdd`          | Before bulk insert                             |
+| `AfterBulkAdd`           | After bulk insert completed                    |
+| `BeforeBulkUpdate`       | Before bulk update                             |
+| `AfterBulkUpdate`        | After bulk update completed                    |
+| `BeforeBulkDelete`       | Before bulk delete                             |
+| `AfterBulkDelete`        | After bulk delete completed                    |
+
+You can either:
+- **Override** the protected `On...Async` methods (recommended)
+- **Subscribe** to the public events in the constructor (only when multiple classes need the same hook)
+
+---
+
+## 🔧 Practical Scaffold — Complete Production Example
+
+```csharp
+using Entekhab.Core.Logics;
+using Entekhab.Core.Persistence.Interfaces;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Localization;
+
+namespace Entekhab.Sample.Services.Order.Logics
+{
+    public class OrderLogic : Logic<OrderModel, Order, Guid>, IOrderLogic
+    {
+        public OrderLogic(
+            IPersistence<Order, Guid> persistence,
+            ILogger<OrderLogic> logger,
+            IStringLocalizer<SharedLocalizer> localizer)
+            : base(persistence, logger, localizer)
+        {
+        }
+
+        // ── Global Validation (Add & Update) ─────────────────────
+        protected override bool Validation(OrderModel model, List<string>? messages)
+        {
+            if (model.Items == null || !model.Items.Any())
+                messages?.Add(localizer["Order must contain at least one item."]);
+
+            return base.Validation(model, messages) && !messages.Any();
+        }
+
+        // ── Default Values ───────────────────────────────────────
+        protected override OrderModel ModelModification(OrderModel model)
+        {
+            model.OrderNumber ??= $"ORD-{DateTime.UtcNow:yyyyMMddHHmmss}";
+            model.Status ??= OrderStatus.Pending;
+            model.TotalAmount = model.Items.Sum(x => x.Price * x.Quantity);
+            return base.ModelModification(model);
+        }
+
+        // ── Before Add (single) ──────────────────────────────────
+        protected override async Task OnBeforeAddAsync(EntityEventArgs<OrderModel, Order, Guid> args, CancellationToken ct)
+        {
+            var customerExists = await Persistence.AnyAsync<Customer>(c => c.Id == args.Model.CustomerId, ct);
+            if (!customerExists)
+                throw new BusinessException(localizer["Customer not found."]);
+
+            await base.OnBeforeAddAsync(args, ct);
+        }
+
+        // ── After Save (single) ──────────────────────────────────
+        protected override async Task OnAfterSaveAsync(EntityEventArgs<OrderModel, Order, Guid> args, CancellationToken ct)
+        {
+            // Works for both Add and Update
+            await PublishDomainEventAsync(new OrderStatusChangedEvent(args.Entity.Id, args.Entity.Status), ct);
+            await base.OnAfterSaveAsync(args, ct);
+        }
+
+        // ── Bulk Delete Protection ───────────────────────────────
+        protected override async Task OnBeforeBulkDeleteAsync(BulkEntityEventArgs<OrderModel, Order, Guid> args, CancellationToken ct)
+        {
+            var paidOrders = await Persistence.AnyAsync(o => args.Keys.Contains(o.Id) && o.Status == OrderStatus.Paid, ct);
+            if (paidOrders)
+                throw new BusinessException(localizer["Cannot delete paid orders."]);
+
+            await base.OnBeforeBulkDeleteAsync(args, ct);
+        }
+    }
+}
+```
+
+---
+
+## 🎓 Educational Notes — Must-Read Best Practices
+
+1. **Prefer `On...Async` overrides** → deterministic, single responsibility, easier to unit-test.
+2. **Never call `SaveChangesAsync` manually** → base class handles transaction scope.
+3. **Throw `BusinessException`** for domain rule violations → automatically becomes 400 + localized message.
+4. **All hooks receive `CancellationToken ct`** → always propagate it.
+5. **Use `AfterSave` / `AfterBulkSave` for publishing Domain Events** → keeps event publishing consistent.
+6. **Bulk hooks are extremely powerful** → one place to enforce invariants on mass operations.
+
+Master these 16 hooks + the three core overrides (`Validation`, `ModelModification`, and the `On...` methods), and you will own the entire business behavior of the system without ever writing repetitive CRUD code again.
+
+This is the true power of the Entekhab Logic layer.

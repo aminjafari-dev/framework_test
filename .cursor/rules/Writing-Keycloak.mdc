@@ -1,0 +1,130 @@
+---
+alwaysApply: true
+---
+# Writing a Keycloak Admin Client Library
+
+This project delivers a robust, type-safe, and extensible client for the **Keycloak Admin REST API**, enabling full programmatic management of realms, users, roles, groups, and security features within the Entekhab ecosystem.
+
+---
+
+## 🧱 Syntax Insight — Core Structure & Conventions
+
+The library follows strict architectural rules to ensure consistency, testability, and seamless integration with Dependency Injection:
+
+| Rule | Description | Why It Matters |
+|------|-------------|----------------|
+| **Interface-First Design** | Every public capability is exposed through an interface (`IUserRestApi`, `IAdminRestApi`, `IKeycloakTokenService`) | Enables mocking, unit testing, and future replacement without changing consumers |
+| **Explicit Dependency Injection** | All services receive required dependencies via constructor injection (e.g., `HttpClient`, `IOptions<KeycloakOptions>`, `ILogger<T>`) | Full support for IoC containers (Microsoft.Extensions.DependencyInjection) and lifetime management |
+| **Strongly-Typed Models** | All request/response bodies use dedicated C# records/classes (never `dynamic` or `JObject`) | Compile-time safety, IntelliSense, refactoring confidence |
+| **Async/Await Everywhere** | All I/O operations are fully asynchronous (`Task<T>`) | Prevents thread blocking, scales efficiently in web and background services |
+| **Polly Resilience** | HTTP calls are wrapped with retry + circuit-breaker policies (configurable via options) | Production-grade reliability against transient Keycloak failures |
+| **Separation of Concerns** | Token acquisition → `KeycloakTokenService` <br> User operations → `UserRestApi` <br> Admin/security → `AdminRestApi` | Single Responsibility Principle, easier maintenance |
+
+---
+
+## 🧠 Design Concept — Architectural Patterns in Action
+
+### 🧩 Adapter + Facade Pattern
+The entire library acts as a **clean facade** over the raw Keycloak Admin REST API:
+- Hides JSON quirks, pagination logic, and authentication headers.
+- Presents a domain-friendly, intention-revealing API to Entekhab services.
+
+### 🧩 Repository-like Abstraction
+Even though it’s an external HTTP service, `IUserRestApi` behaves like a repository:
+```csharp
+await userApi.CreateAsync(newUser);
+var user = await userApi.GetUserAsync(id);
+await userApi.UpdateAsync(id, updateModel);
+```
+→ Consumers write code as if Keycloak were a local database.
+
+### 🧩 Strategy + Template Method (Token Handling)
+`KeycloakTokenService` supports multiple authentication flows (client-credentials, password, refresh-token) via internal strategy selection — transparent to the caller.
+
+### 🧩 Observer via Events (Future-Proof Hook)
+Reserved internal hooks allow injecting telemetry, audit logging, or caching without modifying core logic.
+
+---
+
+## 🔧 Practical Scaffold — Key Components Overview
+
+### 1. Token Acquisition Layer
+```csharp
+public interface IKeycloakTokenService
+{
+    Task<string> GetAccessTokenAsync(CancellationToken ct = default);
+}
+```
+- Automatically selects the best grant type based on configuration.
+- Caches token until near expiry (default 10 seconds safety margin).
+- Refreshes transparently on 401 responses (via `IHttpClientFactory` + named client).
+
+### 2. User Management API
+```csharp
+public interface IUserRestApi
+{
+    Task<int> CountAsync(...);
+    Task<PagedResult<KeycloakUserModel>> GetAllAsync(...);
+    Task CreateAsync(CreateUserModel model);
+    Task UpdateAsync(Guid userId, UpdateUserModel model);
+    Task ResetPasswordAsync(Guid userId, PasswordResetModel model);
+    Task<bool> PhoneNumberExistsAsync(string phoneNumber);
+    Task ImportUsersFromExcelAsync(Stream excelStream, ImportOptions options);
+    // ... other methods
+}
+```
+
+### 3. Admin & Security API
+```csharp
+public interface IAdminRestApi
+{
+    Task RemoveAttackDetectionAsync(string realm, Guid? userId = null);
+    Task<bool> AttackDetectedAsync(Guid userId);
+}
+```
+
+### 4. Core Models (Sample Selection)
+```csharp
+public record KeycloakUserModel(
+    Guid Id,
+    string Username,
+    string FirstName,
+    string LastName,
+    string Email,
+    bool Enabled,
+    IEnumerable<Credential> Credentials,
+    IEnumerable<string> RealmRoles,
+    IEnumerable<FederatedIdentity> FederatedIdentities);
+
+public record Credential(string Type, string Value, bool Temporary);
+```
+
+---
+
+## 🎓 Educational Notes — Key Takeaways for Developers
+
+1. **Never trust external APIs to be stable**  
+   → Always wrap them behind your own interface (you control the contract).
+
+2. **Authentication is cross-cutting**  
+   → Centralize token logic in one service instead of scattering `Bearer` header code.
+
+3. **Prefer records for DTOs**  
+   → Immutability + value equality = fewer bugs when passing data between layers.
+
+4. **Pagination & Counting are separate concerns**  
+   → Keycloak returns total count only on specific queries — abstract it properly.
+
+5. **Excel import is a first-class operation**  
+   → Not a hack; design it with progress reporting, validation results, and rollback capability.
+
+6. **Resilience > Speed**  
+   → Transient faults are normal when calling Keycloak in Docker/Kubernetes; always use Polly.
+
+7. **Future-Proofing**  
+   By keeping everything behind interfaces and avoiding direct `HttpClient` usage in business logic, you can:
+   - Switch to Keycloak 2.0+ when needed
+   - Add caching (IMemoryCache)
+   - Introduce event publishing (user created → publish `UserCreatedEvent`)
+
+This library is not just a wrapper — it is the **authoritative integration layer** between Entekhab and Keycloak, built with maintainability, testability, and operational resilience as first-class citizens.

@@ -1,0 +1,129 @@
+---
+alwaysApply: true
+---
+# Writing an Enum
+
+Enums are the cornerstone of **type-safe, self-documenting domain vocabulary** in the Entekhab Framework.  
+They eliminate magic numbers/strings and enforce compile-time validation across the entire pipeline — from entities to APIs and persistence.
+
+---
+
+## 🧱 Syntax Insight — Strict Structural Rules
+
+Every enum in the framework **must** adhere to these non-negotiable conventions:
+
+1. **Namespace Discipline**  
+   Enums must live in a dedicated `.Enums` sub-namespace that reflects the bounded context.  
+   ✅ `Entekhab.Tax.Services.Buyer.Enums`  
+   ✅ `Entekhab.Invoice.Services.Statement.Enums`  
+   ❌ Placing directly under entity namespace or root domain
+
+2. **Explicit Value Assignment**  
+   Always assign explicit integer values starting from `0`.  
+   This guarantees stable serialization (JSON, database, message contracts) even if members are reordered later.
+
+3. **Mandatory `[Description]` Attribute**  
+   Every single member **must** be decorated with `[Description("…")]` from `System.ComponentModel`.  
+   Purpose:  
+   - Human-readable display in logs, UI, and Swagger responses  
+   - Used by Source Generators and reflection-based tools (e.g., dropdown generators, audit logs)
+
+4. **Meaningful & Consistent Naming**  
+   - Use **PascalCase** for enum type and members  
+   - Prefer verb/noun phrases that read naturally in business language  
+   - Avoid abbreviations unless universally understood in the domain
+
+5. **Default "Unknown/None" Member = 0**  
+   The value `0` must always represent an unset/invalid/unknown state (e.g., `None`, `Unknown`, `NotSet`).  
+   This prevents accidental mapping of uninitialized memory (0) to a valid business state.
+
+6. **Single Responsibility**  
+   One enum = one distinct domain concept.  
+   Never mix unrelated concepts (e.g., status + type) in the same enum.
+
+---
+
+## 🧠 Design & Concept — Why This Rigidity Pays Off
+
+| Problem Solved                     | Pattern / Principle Applied                     | Real-World Benefit                                   |
+|------------------------------------|--------------------------------------------------|-------------------------------------------------------|
+| Magic numbers in DB/API            | Explicit values + Description                    | Stable contracts even after refactoring              |
+| Ambiguous logs/UI texts            | `[Description]` attribute                        | Zero-cost localization & readability                 |
+| Invalid default state (0)          | Reserved `0` for None/Unknown                    | Prevents silent bugs in deserialization              |
+| Scattered enum locations           | Dedicated `.Enums` sub-namespace                 | Discoverability & IDE navigation                     |
+| Future reordering breaks consumers | Explicit values (not implicit auto-increment)    | Safe refactoring without breaking change             |
+
+> 💡 **Architectural Pattern Embodied:**  
+> **Domain-Driven Design – Ubiquitous Language + Explicit Intent**  
+> The enum becomes part of the shared language between developers, analysts, and generated code.
+
+---
+
+## 🔧 Practical Scaffold — Real-World Template
+
+```csharp
+using System.ComponentModel;
+
+namespace Entekhab.Tax.Services.Statement.Enums
+{
+    /// <summary>
+    /// Represents the lifecycle stage of a tax statement submission request.
+    /// Used across API contracts, database columns, and workflow engines.
+    /// </summary>
+    public enum RequestStatus
+    {
+        /// <summary>
+        /// Initial state – awaiting postal tracking number from the taxpayer
+        /// </summary>
+        [Description("Waiting for tracking number")]
+        WaitingForTrackingNumber = 0,
+
+        /// <summary>
+        /// Tracking number received – now waiting for CRT certificate file
+        /// </summary>
+        [Description("Waiting for CRT file")]
+        WaitingForCRT = 1,
+
+        /// <summary>
+        /// CRT received – awaiting generation/assignment of unique identifier
+        /// </summary>
+        [Description("Waiting for uniqueId")]
+        WaitingForUniqueId = 2,
+
+        /// <summary>
+        /// All required data received and statement is finalized
+        /// </summary>
+        [Description("Finalized")]
+        Finalized = 3
+    }
+}
+```
+
+### Bonus: Generic Helper (Framework-Wide)
+```csharp
+public static class EnumExtensions
+{
+    public static string GetDescription(this Enum value)
+    {
+        var field = value.GetType().GetField(value.ToString());
+        var attribute = field?.GetCustomAttributes<DescriptionAttribute>(false).FirstOrDefault();
+        return attribute?.Description ?? value.ToString();
+    }
+}
+```
+
+---
+
+## 🎓 Educational Notes
+
+1. **Never trust implicit enum values** – C# defaults to 0, 1, 2… → reordering breaks external systems.
+2. **`[Description]` is not just cosmetic** – it powers UI dropdowns, audit logs, monitoring dashboards, and API documentation automatically.
+3. **Reserve 0 religiously** – database columns default to 0 on insert if not specified → mapping to a real business state = hidden bugs.
+4. **Think of enums as mini-aggregates of the Ubiquitous Language** – their names and descriptions should be understandable by non-technical domain experts.
+
+By following this exact pattern, you guarantee:
+- Zero runtime reflection overhead (values are known at compile-time)
+- Full compatibility with Source Generators & OpenAPI/Swagger enrichment
+- Long-term maintainability even when the team grows to 50+ developers
+
+Follow this template religiously — it is enforced by architecture reviews and CI checks for a reason.

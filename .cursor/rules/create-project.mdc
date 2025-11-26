@@ -1,0 +1,487 @@
+---
+alwaysApply: true
+---
+
+# Cursor Rules - Backend Template Structure
+
+This file defines the standard structure for .NET Backend projects. Whenever you create a new project, you must follow this structure.
+
+## Folder and File Structure
+
+### Root Level Files:
+- `Program.cs` - Application entry point
+- `{ProjectName}.csproj` - Project file
+- `{ProjectName}.sln` - Solution file
+- `appsettings.json` - Main configuration
+- `appsettings.Development.json` - Development environment configuration
+- `Dockerfile` - For Docker containerization
+- `Pipeline-Dockerfile` - For CI/CD pipeline
+- `NuGet.config` - NuGet packages configuration
+
+### Main Folders:
+
+#### 1. `Constants/`
+- `ErrorCodes.cs` - Standard error codes
+- `PublicKeys.cs` - Public keys for Redis and RabbitMQ
+
+#### 2. `Controllers/V1/`
+- API controllers with versioning
+- All controllers must be placed in the V1 folder
+
+#### 3. `Entities/`
+- Database entities (MongoDB documents)
+
+#### 4. `Enums/`
+- Enumerations used in the project
+
+#### 5. `Logic/Interface/`
+- Logic layer interfaces
+- Logic classes in the same `Logic/` folder
+
+#### 6. `Services/Interface/`
+- Service layer interfaces
+- Service classes in the same `Services/` folder
+
+#### 7. `Publishers/`
+- RabbitMQ Publisher classes
+
+#### 8. `Consumers/`
+- RabbitMQ Consumer classes
+
+#### 9. `Keys/`
+- Key files (XML keys)
+
+#### 10. `K8S/`
+- Kubernetes deployment files
+
+#### 11. `Properties/`
+- `launchSettings.json` - Project execution settings
+
+## Program.cs Structure
+
+```csharp
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args)
+    .ApplicationSettingConfiguration()
+    .AddLocalizationConfig()
+    .UseMongoDb()
+    .AddLogicService()
+    .AddJwtAuthorization()
+    .AddProxyServer(["10.0.29.41"])
+    .AddRabbitMQConnection("RabbitMQ")
+    .AddSwagger()
+    .AddSessionConfig()
+    .WebConfiguration();
+
+// API Versioning
+builder.Services.AddApiVersioning(options => {
+    options.DefaultApiVersion = new ApiVersion(1, 0);
+    options.AssumeDefaultVersionWhenUnspecified = true;
+    options.ReportApiVersions = true;
+});
+
+// Health Checks
+builder.Services.AddHealthChecks();
+
+// Persistence Service
+builder.Services.AddScoped(typeof(IPersistence<,>), typeof(PersistenceService<,>));
+
+// External Services (commented template)
+//builder.Services.AddScoped<ISampleService, SampleService>();
+
+// Logics (commented template)
+//builder.Services.AddScoped<ILogic<SampleModel, Sample, Guid>, SampleLogic>();
+//builder.Services.AddScoped<ISampleLogic, SampleLogic>();
+
+// Publishers (commented template)
+//var prefix = builder.Configuration.GetSection("RabbitMQ").GetValue<string>("Prefix") ?? "Sample_Dev_";
+//builder.Services.AddScoped<ISamplePublisher>(x => { ... });
+
+// Consumers (commented template)
+//builder.AddRMQConsumer<SampleConsumer, SampleModel>(...);
+
+var app = builder.Build();
+// Middleware configuration...
+app.Run();
+```
+
+## .csproj Structure
+
+- Target Framework: `net10.0` (MUST use .NET 10.0)
+- Nullable: `enable`
+- ImplicitUsings: `enable`
+
+### Standard Package References (EXACT VERSIONS - MUST USE THESE):
+
+```xml
+<ItemGroup>
+	<PackageReference Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.22.0" />
+	<PackageReference Include="Entekhab.Core.Cache" Version="10.1119.1450" />
+	<PackageReference Include="Entekhab.Core.Extensions" Version="10.1119.1450" />
+	<PackageReference Include="Entekhab.Core.Logics" Version="10.1119.1450" />
+	<PackageReference Include="Entekhab.Core.Persistence" Version="10.1119.1450" />
+	<PackageReference Include="Entekhab.Core.Persistence.Driver.MongoDB" Version="10.1119.1450" />
+	<PackageReference Include="Entekhab.Global" Version="10.1119.1450" />
+	<PackageReference Include="Entekhab.Host" Version="10.1119.1450" />
+	<PackageReference Include="Entekhab.Host.Web" Version="10.1119.1450" />
+	<PackageReference Include="Entekhab.SourceGenerator" Version="10.1119.1450" />
+	<PackageReference Include="Microsoft.AspNetCore.Mvc.Versioning" Version="5.1.0" />
+	<PackageReference Include="Serilog.AspNetCore" Version="9.0.0" />
+	<PackageReference Include="Serilog.Enrichers.Environment" Version="3.0.1" />
+	<PackageReference Include="Serilog.Enrichers.Span" Version="3.1.0" />
+	<PackageReference Include="Serilog.Extensions.Hosting" Version="9.0.0" />
+	<PackageReference Include="Serilog.Extensions.Logging" Version="9.0.2" />
+	<PackageReference Include="Serilog.Sinks.Elasticsearch" Version="10.0.0" />
+	<PackageReference Include="Entekhab.Core.Providers.Messaging" Version="10.1119.1450" />
+	<PackageReference Include="Entekhab.Core.Providers.RabbitMQ" Version="10.1119.1450" />
+	<PackageReference Include="Entekhab.Framework.Core" Version="9.0.20250416.1" />
+</ItemGroup>
+```
+
+**CRITICAL: These are the EXACT package versions that MUST be used in all new projects. Do not change these versions.**
+
+### Complete .csproj Template:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+	<ItemGroup>
+		<PackageReference Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.22.0" />
+		<PackageReference Include="Entekhab.Core.Cache" Version="10.1119.1450" />
+		<PackageReference Include="Entekhab.Core.Extensions" Version="10.1119.1450" />
+		<PackageReference Include="Entekhab.Core.Logics" Version="10.1119.1450" />
+		<PackageReference Include="Entekhab.Core.Persistence" Version="10.1119.1450" />
+		<PackageReference Include="Entekhab.Core.Persistence.Driver.MongoDB" Version="10.1119.1450" />
+		<PackageReference Include="Entekhab.Global" Version="10.1119.1450" />
+		<PackageReference Include="Entekhab.Host" Version="10.1119.1450" />
+		<PackageReference Include="Entekhab.Host.Web" Version="10.1119.1450" />
+		<PackageReference Include="Entekhab.SourceGenerator" Version="10.1119.1450" />
+		<PackageReference Include="Microsoft.AspNetCore.Mvc.Versioning" Version="5.1.0" />
+		<PackageReference Include="Serilog.AspNetCore" Version="9.0.0" />
+		<PackageReference Include="Serilog.Enrichers.Environment" Version="3.0.1" />
+		<PackageReference Include="Serilog.Enrichers.Span" Version="3.1.0" />
+		<PackageReference Include="Serilog.Extensions.Hosting" Version="9.0.0" />
+		<PackageReference Include="Serilog.Extensions.Logging" Version="9.0.2" />
+		<PackageReference Include="Serilog.Sinks.Elasticsearch" Version="10.0.0" />
+		<PackageReference Include="Entekhab.Core.Providers.Messaging" Version="10.1119.1450" />
+		<PackageReference Include="Entekhab.Core.Providers.RabbitMQ" Version="10.1119.1450" />
+		<PackageReference Include="Entekhab.Framework.Core" Version="9.0.20250416.1" />
+	</ItemGroup>
+  <ItemGroup>
+    <Folder Include="Consumers\" />
+    <Folder Include="Controllers\V1\" />
+    <Folder Include="Entities\" />
+    <Folder Include="Enums\" />
+    <Folder Include="K8S\" />
+    <Folder Include="Logic\Interface\" />
+    <Folder Include="Publishers\" />
+    <Folder Include="Services\Interface\" />
+  </ItemGroup>
+
+</Project>
+```
+
+### Folder References in .csproj:
+```xml
+<ItemGroup>
+  <Folder Include="Consumers\" />
+  <Folder Include="Controllers\V1\" />
+  <Folder Include="Entities\" />
+  <Folder Include="Enums\" />
+  <Folder Include="K8S\" />
+  <Folder Include="Logic\Interface\" />
+  <Folder Include="Publishers\" />
+  <Folder Include="Services\Interface\" />
+</ItemGroup>
+```
+
+## appsettings.json Structure
+
+Standard sections and structure:
+
+```json
+{
+  "Application": {
+    "Title": "Sample Service",
+    "Name": "Entekhab.Sample",
+    "Theme": "default",
+    "Languages": [ "fa-IR", "en-US", "ar-SA" ],
+    "Culture": "en-US",
+    "UICulture": "fa-IR",
+    "TimeZone": "Asia/Tehran"
+  },
+  "AllowedHosts": "*",
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning",
+      "Entekhab": "Information"
+    },
+    "DBLogger": {
+      "ApplicationName": "Entekhab-API",
+      "Name": "Entekhab-LOG"
+    }
+  },
+  "Cache": {
+    "Redis": {
+      "ConnectionString": "localhost:6379",
+      "InstanceName": "{ProjectName}_"
+    }
+  },
+  "Serilog": {
+    "MinimumLevel": {
+      "Default": "Information",
+      "Override": {
+        "Microsoft": "Warning",
+        "System": "Warning"
+      }
+    }
+  },
+  "EPPlus": {
+    "ExcelPackage": {
+      "LicenseContext": "Commercial"
+    }
+  },
+  "Identity": {
+    "Issuer": "https://sso.entekhabgroup.com/realms/Entekhab-HumanResource",
+    "Audience": "account",
+    "ShowPII": true,
+    "SSL": true,
+    "Client": "back-office",
+    "ClientSecret": "{ClientSecret}",
+    "TokenEndpoint": "protocol/openid-connect/token",
+    "Certificate": "{CertificateString}",
+    "Certificates": {
+      "{CertificateKey}": "{CertificateString}"
+    }
+  },
+  "ElasticSearch": {
+    "Uri": "https://elastic.entekhabgroup.com",
+    "Password": "{Password}",
+    "Username": "elastic"
+  },
+  "RabbitMQ": {
+    "Host": "localhost",
+    "Port": "5672",
+    "UserName": "guest",
+    "Password": "guest",
+    "Prefix": "{ProjectName}_"
+  },
+  "MongoDB": {
+    "ConnectionString": "mongodb://localhost:27017",
+    "DatabaseName": "{DatabaseName}",
+    "CollectionPrefix": "eg_"
+  },
+  "InternalServicesSetting": {
+    "ApiUrl": "{InternalServiceApiUrl}",
+    "Token": "{InternalServiceToken}"
+  }
+}
+```
+
+### appsettings.Development.json Structure
+
+```json
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning"
+    }
+  }
+}
+```
+
+### Key Configuration Sections:
+
+- **Application**: Application metadata (Title, Name, Theme, Languages, Culture, UICulture, TimeZone)
+- **AllowedHosts**: Allowed host names (typically "*" for all)
+- **Logging**: Logging configuration with LogLevel and DBLogger settings
+- **Cache.Redis**: Redis connection string and instance name prefix
+- **Serilog**: Serilog minimum level and overrides
+- **EPPlus**: Excel package license context (Commercial)
+- **Identity**: JWT and Keycloak settings (Issuer, Audience, Client, Certificates, etc.)
+- **ElasticSearch**: ElasticSearch connection (Uri, Username, Password)
+- **RabbitMQ**: RabbitMQ connection settings (Host, Port, Credentials, Prefix)
+- **MongoDB**: MongoDB connection (ConnectionString, DatabaseName, CollectionPrefix)
+- **InternalServicesSetting**: Internal service API configuration (ApiUrl, Token)
+
+## Constants Structure
+
+### ErrorCodes.cs
+```csharp
+namespace {ProjectName}.Constants
+{
+    public class ErrorCodes
+    {
+        public const int UnknownError = 10770000;
+        public const int InternalServiceError = 10070001;
+        // ... other error codes
+    }
+}
+```
+
+### PublicKeys.cs
+```csharp
+namespace {ProjectName}.Constants
+{
+    public class PublicKeys
+    {
+        #region Redis Keys
+        public const string SampleKey = "SampleKey";
+        #endregion
+
+        #region RabbitMQ Keys
+        // Exchanges
+        public const string SampleExchange = "Sample_Exchange_Topic";
+        
+        // Queues
+        public const string OtherQueue = "Sample_Queue";
+        #endregion
+    }
+}
+```
+
+## Naming Conventions
+
+- Namespace: `{ProjectName}` (e.g., `Entekhab.DefaultTemplate1`)
+- Controllers: In `Controllers/V1/` folder with `Controller` suffix
+- Entities: In `Entities/` folder
+- Logic Interfaces: In `Logic/Interface/` folder with `I` prefix
+- Service Interfaces: In `Services/Interface/` folder with `I` prefix
+- Publishers: In `Publishers/` folder with `Publisher` suffix
+- Consumers: In `Consumers/` folder with `Consumer` suffix
+
+## NuGet.config Structure
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+	<packageSources>
+		<add key="GitLab" value="https://gitlab.entekhabgroup.com/api/v4/projects/574/packages/nuget/index.json" />
+		<add key="v3" value = "https://rgs.entekhabgroup.com/repository/nuget-proxy/index.json" />
+		<add key="v2" value = "https://rgs.entekhabgroup.com/repository/nugetv2-proxy/" />
+	</packageSources>
+	<packageSourceCredentials>
+		<GitLab>
+			<add key="Username" value="it-teamd" />
+			<add key="ClearTextPassword" value="gldt-oQoMXbHwPvddGV6ea3Jk" />
+		</GitLab>
+	</packageSourceCredentials>
+</configuration>
+```
+
+## Solution (.sln) Structure
+
+The solution file should follow this structure:
+- Format Version: 12.00
+- Visual Studio Version: 17
+- Contains project reference with GUID
+- Includes Debug and Release configurations
+- Solution properties and extensibility globals
+
+Example structure:
+```
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.36705.20 d17.14
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "{ProjectName}", "{ProjectName}.csproj", "{GUID}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{GUID}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{GUID}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{GUID}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{GUID}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {GUID}
+	EndGlobalSection
+EndGlobal
+```
+
+## Dockerfile Structure
+
+- Multi-stage build
+- Base image: `mcr.microsoft.com/dotnet/aspnet:10.0` (MUST use .NET 10.0)
+- Build image: `mcr.microsoft.com/dotnet/sdk:10.0` (MUST use .NET 10.0)
+- Ports: 8080, 8081
+
+### Dockerfile Template:
+```dockerfile
+# This stage is used when running from VS in fast mode (Default for Debug configuration)
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
+USER $APP_UID
+WORKDIR /app
+EXPOSE 8080
+EXPOSE 8081
+
+# This stage is used to build the service project
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+ARG BUILD_CONFIGURATION=Release
+WORKDIR /src
+COPY ["NuGet.config", "{ProjectName}/"]
+COPY ["{ProjectName}.csproj", "{ProjectName}/"]
+RUN dotnet restore "./{ProjectName}/{ProjectName}.csproj"
+COPY . .
+WORKDIR "/src/{ProjectName}"
+RUN dotnet build "./{ProjectName}.csproj" -c $BUILD_CONFIGURATION -o /app/build
+
+# This stage is used to publish the service project to be copied to the final stage
+FROM build AS publish
+ARG BUILD_CONFIGURATION=Release
+RUN dotnet publish "./{ProjectName}.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
+
+# This stage is used in production or when running from VS in regular mode
+FROM base AS final
+WORKDIR /app
+COPY --from=publish /app/publish .
+ENTRYPOINT ["dotnet", "{ProjectName}.dll"]
+```
+
+## Instructions for Creating a New Project
+
+1. Create Solution and Project with appropriate name
+2. Create `NuGet.config` file with package sources configuration
+3. Add all standard Package References
+4. Create all required folders
+5. Copy `Program.cs` and configure it
+6. Create `appsettings.json` and `appsettings.Development.json`
+7. Create `Constants/ErrorCodes.cs` and `Constants/PublicKeys.cs` files
+8. Create `Properties/launchSettings.json`
+9. Create `Dockerfile` and `Pipeline-Dockerfile` (MUST use .NET 10.0 images: `mcr.microsoft.com/dotnet/aspnet:10.0` and `mcr.microsoft.com/dotnet/sdk:10.0`)
+10. Add Folder References in `.csproj`
+11. Configure Solution file (.sln) with proper project references
+12. Configure Namespace in all files
+
+## Important Notes
+
+- **CRITICAL: Always use .NET 10.0** - All projects MUST use .NET 10.0:
+  - Target Framework in .csproj: `net10.0`
+  - Docker base image: `mcr.microsoft.com/dotnet/aspnet:10.0`
+  - Docker build image: `mcr.microsoft.com/dotnet/sdk:10.0`
+  - Pipeline-Dockerfile must also use .NET 10.0 images
+- Always use API Versioning
+- Enable Health Checks
+- Use MongoDB for Persistence
+- Use RabbitMQ for Messaging
+- Use JWT for Authentication
+- Enable Swagger in Development and Stage environments
+- Configure CORS properly
+- Configure Localization
+
+## Template Comments
+
+In `Program.cs`, there are commented sections for External Services, Logics, Publishers, and Consumers that you can use as templates.

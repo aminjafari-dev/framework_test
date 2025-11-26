@@ -1,0 +1,138 @@
+---
+alwaysApply: true
+---
+# Writing a Custom Exception
+
+Custom exceptions are the cornerstone of **domain-specific error handling** in the Entekhab Framework.  
+They transform vague `Exception` or `ApplicationException` catches into precise, meaningful, and testable failure scenarios — enabling clean separation of concerns across layers.
+
+---
+
+## 🧱 Syntax Insight — Strict Structural Rules
+
+Every custom exception **must** adhere to the following non-negotiable conventions:
+
+1. **Inheritance**  
+   Must inherit directly from `System.Exception` (never from `ApplicationException` — it’s obsolete since .NET 2.0).
+
+2. **Namespace Convention**  
+   Place exceptions under:  
+   `Entekhab.<BoundedContext>.Services.<Domain>.Exceptions`  
+   Example: `Entekhab.Tax.Services.Buyer.Exceptions`
+
+3. **[Serializable] Attribute**  
+   Always decorate with `[Serializable]` — required for WCF, remoting, distributed caching, and proper exception logging in production.
+
+4. **Four Exact Constructors** (never omit any):
+   ```csharp
+   public MyDomainException() { }
+   public MyDomainException(string message) : base(message) { }
+   public MyDomainException(string message, Exception innerException) : base(message, innerException) { }
+   protected MyDomainException(SerializationInfo info, StreamingContext context) : base(info, context) { }
+   ```
+   → The protected serialization constructor **must call** `base(info, context)`.
+
+5. **Naming Convention**  
+   Always suffix with `Exception` → `BuyerNotFoundException`, `InvalidVatRateException`, etc.
+
+6. **No Business Logic in Constructor Bodies**  
+   Constructors must remain empty (except base calls). All validation logic belongs in the domain service or logic layer — not in the exception itself.
+
+7. **XML Documentation**  
+   Every custom exception must have `<summary>` explaining **when** it should be thrown.
+
+---
+
+## 🧠 Design Concept — Why This Rigidity?
+
+| Problem Solved                     | Pattern / Principle Applied                                 |
+|------------------------------------|---------------------------------------------------------------------|
+| Generic catch-all exceptions       | **Domain-Specific Exception Pattern**                               |
+| Lost context during serialization | **Serializable Exception Pattern** (required by logging & monitoring)|
+| Inconsistent constructor surface   | **Standard Exception Contract** (framework & tooling expect all 4) |
+| Hard-to-test error conditions      | Precise exception types → `Assert.Throws<BuyerNotFoundException>`  |
+
+> This design embodies **Fail-Fast + Explicit Error Modeling** — turning runtime surprises into compile-time known contracts.
+
+---
+
+## 🔧 Practical Scaffold — Real-World Example
+
+```csharp
+using System;
+using System.Runtime.Serialization;
+
+namespace Entekhab.Tax.Services.Buyer.Exceptions
+{
+    /// <summary>
+    /// Thrown when a buyer cannot be found by its unique identifier or national code.
+    /// Use this exception in Logic/Repository layers when lookup returns null.
+    /// </summary>
+    [Serializable]
+    public sealed class BuyerNotFoundException : Exception
+    {
+        public BuyerNotFoundException()
+            : base("The requested buyer was not found.") { }
+
+        public BuyerNotFoundException(string message)
+            : base(message) { }
+
+        public BuyerNotFoundException(string message, Exception innerException)
+            : base(message, innerException) { }
+
+        private BuyerNotFoundException(SerializationInfo info, StreamingContext context)
+            : base(info, context) { }
+    }
+}
+```
+
+> Note: Prefer `sealed` for leaf exceptions (most cases) — prevents unintended inheritance and improves performance.
+
+### Advanced Variant with Strongly-Typed Parameters
+
+```csharp
+    /// <summary>
+    /// Thrown when a buyer with the specified identifier does not exist.
+    /// </summary>
+    [Serializable]
+    public sealed class BuyerNotFoundException : Exception
+    {
+        public Guid BuyerId { get; }
+
+        public BuyerNotFoundException(Guid buyerId)
+            : base($"Buyer with Id '{buyerId}' was not found.")
+        {
+            BuyerId = buyerId;
+        }
+
+        // Keep other constructors...
+        private BuyerNotFoundException(SerializationInfo info, StreamingContext context)
+            : base(info, context)
+        {
+            BuyerId = info.GetGuid(nameof(BuyerId));
+        }
+
+        public override void GetObjectData(SerializationInfo info, StreamingContext context)
+        {
+            base.GetObjectData(info, context);
+            info.AddValue(nameof(BuyerId), BuyerId);
+        }
+    }
+```
+
+---
+
+## 🎓 Educational Notes
+
+| Concept                          | Real-World Transfer                                                                 |
+|----------------------------------|---------------------------------------------------------------------------------------|
+| Four constructors                | Required by .NET serialization, logging (Serilog, AppInsights), and testing tools    |
+| `[Serializable]` + protected ctor| Mandatory if exception crosses AppDomain or process boundaries (e.g., microservices)|
+| Domain-specific naming           | Enables global exception handlers/middleware to apply policies (retry, logging, UI)  |
+| Never put logic in exception     | Exceptions are data, not behavior → keeps them lightweight and reusable              |
+
+**Golden Rule**:  
+> “Throw an exception to describe WHAT went wrong — never HOW to fix it.”  
+> All recovery strategies belong in exception filters, middlewares, or policies — not inside the exception class itself.
+
+Follow this template religiously and your codebase will gain predictable, observable, and maintainable error handling across the entire Entekhab ecosystem.

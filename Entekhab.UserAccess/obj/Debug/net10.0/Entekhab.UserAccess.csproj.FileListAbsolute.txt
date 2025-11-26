@@ -1,0 +1,8 @@
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.UserAccess/obj/Debug/net10.0/Entekhab.UserAccess.csproj.AssemblyReference.cache
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.UserAccess/obj/Debug/net10.0/rpswa.dswa.cache.json
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.UserAccess/obj/Debug/net10.0/Entekhab.UserAccess.GeneratedMSBuildEditorConfig.editorconfig
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.UserAccess/obj/Debug/net10.0/Entekhab.UserAccess.AssemblyInfoInputs.cache
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.UserAccess/obj/Debug/net10.0/Entekhab.UserAccess.AssemblyInfo.cs
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.UserAccess/obj/Debug/net10.0/Entekhab.UserAccess.csproj.CoreCompileInputs.cache
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.UserAccess/obj/Debug/net10.0/Entekhab.UserAccess.MvcApplicationPartsAssemblyInfo.cs
+/Volumes/Development/projects/C#_net/Test projects/test_1/Entekhab.UserAccess/obj/Debug/net10.0/Entekhab.UserAccess.MvcApplicationPartsAssemblyInfo.cache

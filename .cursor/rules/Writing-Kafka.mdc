@@ -1,0 +1,174 @@
+# Writing Kafka Producers & Consumers
+
+This document explains how to correctly implement and register Kafka producers and consumers within the **Entekhab Framework**, leveraging the reusable abstractions in `Entekhab.Core.Providers.Kafka`.
+
+---
+
+## 🧱 Syntax Insight — Core Rules & Conventions
+
+| Rule | Why It Exists | How to Apply |
+|------|---------------|--------------|
+| **Producers must be wrapped behind an interface** | Guarantees testability, decoupling, and future replacement | `IPurchaseEventPublisher<TKey,TValue>` → `PurchaseEventPublisher<TKey,TValue>` |
+| **Inject `IKafkaProducer<TKey,TValue>` via DI** | The framework manages connection pooling, health checks, and graceful shutdown | Constructor injection only |
+| **Always implement `IDisposable`** | Underlying Confluent.Kafka `IProducer` holds native handles → leaks without disposal | Call `(_producer as IDisposable)?.Dispose()` |
+| **Consumers must implement `IKafkaConsumerProcessor<TMessage>`** | Framework uses this contract to wire background hosting and exactly-once/at-least-once semantics | One processor per logical message type |
+| **Never instantiate `ProducerBuilder` or `ConsumerBuilder` manually** | All configuration (brokers, security, serializers, retries, linger.ms, etc.) is centralized in `AddKafkaProducer/AddKafkaConsumer` extensions | Use only the extension methods |
+| **Registration only via extension methods** | Enables source-generator diagnostics and future OpenTelemetry auto-instrumentation | `builder.AddKafkaProducer<...>()` and `builder.AddKafkaConsumer<...>()` |
+
+---
+
+## 🧠 Design Concept — Architectural Decisions Explained
+
+### Template Method + Strategy Pattern
+- `IKafkaProducer<TKey,TValue>` → **Template** (fixed lifecycle, metrics, retries)
+- Your wrapper (`PurchaseEventPublisher`) → **Strategy** (business meaning of the topic/key)
+
+### Background Service + Observer Pattern
+- The framework runs a hosted service that subscribes to Kafka
+- Each registered `IKafkaConsumerProcessor<T>` becomes an **Observer** of its topic
+- Decouples message reception from business processing
+
+### Inversion of Control (IoC)
+The framework calls **your** `ProcessMessageAsync`, not the other way around → clean separation between transport and domain.
+
+---
+
+## 🔧 Practical Scaffold — Production-Ready Examples
+
+### 1. Generic Kafka Publisher (Recommended Pattern)
+
+```csharp
+using Entekhab.Core.Providers.Kafka.Interfaces;
+
+namespace Entekhab.Common.Kafka.Publishers;
+
+/// <summary>
+/// Strongly-typed publisher for any event/message.
+/// Use specific implementations (e.g., ICustomerCreatedPublisher) that inherit/compose this.
+/// </summary>
+public interface IEventPublisher<TKey, TEvent>
+{
+    Task PublishAsync(string topic, TKey key, TEvent @event, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Reusable implementation — register once as open generic.
+/// </summary>
+public sealed class EventPublisher<TKey, TEvent> : IEventPublisher<TKey, TEvent>, IDisposable
+{
+    private readonly IKafkaProducer<TKey, TEvent> _producer;
+    private readonly ILogger<EventPublisher<TKey, TEvent>> _logger;
+
+    public EventPublisher(IKafkaProducer<TKey, TEvent> producer, 
+                         ILogger<EventPublisher<TKey, TEvent>> logger)
+    {
+        _producer = producer ?? throw new ArgumentNullException(nameof(producer));
+        _logger   = logger;
+    }
+
+    public async Task PublishAsync(string topic, TKey key, TEvent @event, CancellationToken ct = default)
+    {
+        try
+        {
+            await _producer.SendMessageAsync(topic, key, @event, ct);
+            _logger.LogInformation("Published {EventType} to topic {Topic} with key {Key}", 
+                                   typeof(TEvent).Name, topic, key);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to publish {EventType} to {Topic}", typeof(TEvent).Name, topic);
+            throw;
+        }
+    }
+
+    public void Dispose()
+    {
+        (_producer as IDisposable)?.Dispose();
+        GC.SuppressFinalize(this);
+    }
+}
+```
+
+**Registration (Program.cs)**
+```csharp
+builder.AddKafkaProducer<string, object>(); // or specific types if you prefer closed generics
+builder.Services.AddScoped(typeof(IEventPublisher<,>), typeof(EventPublisher<,>));
+```
+
+### 2. Strongly-Typed Consumer Processor
+
+```csharp
+using Entekhab.Core.Providers.Kafka.Interfaces;
+
+namespace Entekhab.Services.Sales.Consumers;
+
+public sealed class OrderCreatedConsumer : IKafkaConsumerProcessor<OrderCreatedEvent>
+{
+    private readonly IOrderLogic _orderLogic;
+    private readonly ILogger<OrderCreatedConsumer> _logger;
+
+    public OrderCreatedConsumer(IOrderLogic orderLogic, ILogger<OrderCreatedConsumer> logger)
+    {
+        _orderLogic = orderLogic ?? throw new ArgumentNullException(nameof(orderLogic));
+        _logger     = logger;
+    }
+
+    public async Task ProcessMessageAsync(OrderCreatedEvent message, CancellationToken ct)
+    {
+        try
+        {
+            await _orderLogic.HandleOrderCreatedAsync(message, ct);
+            _logger.LogInformation("Successfully processed OrderCreatedEvent {OrderId}", message.OrderId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to process OrderCreatedEvent {OrderId}", message.OrderId);
+            throw; // Let the framework handle retry / DLQ according to configuration
+        }
+    }
+}
+```
+
+**Registration (Program.cs)**
+```csharp
+builder.AddKafkaConsumer<OrderCreatedConsumer, OrderCreatedEvent, string>(
+    topic: "sales.order.created",
+    groupId: "sales-service-v2");
+```
+
+---
+
+## ⚙️ Configuration & Serialization
+
+### Default JSON Serialization (Recommended)
+The framework automatically registers:
+- `GenericJsonSerializer<T>` → UTF-8 JSON using System.Text.Json (source-generated contexts ready)
+- `GenericJsonDeserializer<T>`
+
+No extra code needed unless you require Avro, Protobuf, or custom options.
+
+### Custom Serializer Example (if ever needed)
+```csharp
+public class CustomProtobufSerializer<T> : ISerializer<T> { ... }
+
+builder.AddKafkaProducer<string, OrderCreatedEvent>(opt =>
+{
+    opt.Serializer = new CustomProtobufSerializer<OrderCreatedEvent>();
+});
+```
+
+---
+
+## 🎓 Educational Notes
+
+| Concept | Real-World Analogy | Why It Matters in Entekhab |
+|---------|--------------------|----------------------------|
+| **Wrapper + Interface** | Remote control (interface) vs actual TV (Confluent producer) | You can mock the remote in unit tests |
+| **Open Generic Registration** | One factory that builds any kind of car | One line in DI registers hundreds of publishers |
+| **Dispose pattern** | Closing a water tap after use | Prevents native memory leaks in long-running services |
+| **Processor interface** | Mail handler in a post office | Framework delivers letters; you decide what to do with them |
+| **Re-throw exception in consumer** | Returning undeliverable mail | Lets Kafka commit offset only on success → exactly-once semantics possible |
+
+Master these patterns → you will never again write raw `ProducerBuilder` or infinite `while(true)` consumer loops.
+
+You now own a clean, testable, observable, and framework-aligned Kafka integration layer.

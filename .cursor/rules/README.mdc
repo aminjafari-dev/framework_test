@@ -1,0 +1,168 @@
+---
+alwaysApply: true
+---
+# Writing a Logic<TModel, TEntity, TKey>
+
+The **Logic** layer is the beating heart of business rules in the **Entekhab Framework**.  
+It sits between Controllers/Services and the Persistence layer, orchestrating validation, transformation, side-effects, auditing, and domain events — all while keeping your code clean, testable, and reusable.
+
+---
+
+## 🧱 Syntax Insight — Structure & Mandatory Rules
+
+Every Logic class **must** obey these strict conventions:
+
+| Rule | Why It Exists | Correct Example |
+|------|---------------|-----------------|
+| 1. Inherit from `Logic<TModel, TEntity, TKey>` | Provides full CRUD skeleton + lifecycle hooks + DI-ready base | `public class SampleEntityLogic : Logic<SampleEntityModel, SampleEntity, Guid>` |
+| 2. Be declared as `public partial class` | Allows Source Generators and future tooling to inject extension methods safely | `public partial class SampleEntityLogic` |
+| 3. Constructor must accept `(IPersistence persistence, ILogger<YourLogic> logger)` | Enforces consistent DI and gives you immediate access to repository & structured logging | `public SampleEntityLogic(IPersistence persistence, ILogger<SampleEntityLogic> logger) : base(persistence, logger)` |
+| 4. Always call `base(persistence, logger)` in constructor | Initializes shared state, event pipeline, and transaction scoping | See example below |
+| 5. Never inject repositories directly | Use the injected `IPersistence` → keeps logic database-agnostic and testable | `_persistence.GetRepository<SampleEntity>()` |
+| 6. Hook methods must be `protected override async Task` + exact signature | Matches the Template Method pattern used by base class | `protected override Task BeforeAddAsync(SampleEntity entity, CancellationToken ct)` |
+| 7. Always mark overridable hooks with `[LoggerMessage]` or structured logging | Guarantees consistent, high-performance logging across all logics | See practical example |
+
+---
+
+## 🧠 Design Concepts & Patterns in Action
+
+### Core Patterns Implemented
+
+| Pattern | How Entekhab Implements It | Benefit |
+|---------|----------------------------|---------|
+| **Template Method** | Base `Logic<,,>` defines the full CRUD algorithm; you only override specific steps (BeforeAdd, AfterUpdate, etc.) | Guarantees consistent flow while allowing customization |
+| **Observer / Event Hooks** | 12+ virtual methods (Before/After Add/Update/Delete + SoftDelete + Validation) | Perfect place for auditing, cache invalidation, domain events, notifications |
+| **Dependency Inversion + DI** | Logic receives only abstractions (`IPersistence`, `ILogger`) | Easy to mock in unit tests, swappable persistence (EF ↔ Mongo) |
+| **Single Responsibility** | Logic owns **only** business rules — no controller bloat, no repository leakage | Clean architecture boundaries |
+
+### Lifecycle Hooks You Can Override
+
+```csharp
+BeforeAddAsync          AfterAddAsync
+BeforeUpdateAsync       AfterUpdateAsync
+BeforeDeleteAsync       AfterDeleteAsync
+BeforeSoftDeleteAsync   AfterSoftDeleteAsync
+ValidateAddAsync        ValidateUpdateAsync
+OnExceptionAsync
+```
+
+These are executed **in exactly this order** inside the base template — guaranteed transactional safety when using EF.
+
+---
+
+## 🔧 Practical Scaffold — Real-World Example
+
+### Goal
+Create a complete `BuyerInformationLogic` with:
+- Automatic GUID generation fallback
+- IP validation & logging on add
+- Audit trail creation
+- Domain event publishing after successful insert
+
+```csharp
+using Entekhab.Core.Logics;
+using Entekhab.Core.Persistence;
+using Entekhab.Services.Buyer.Entities;
+using Entekhab.Services.Buyer.Models;
+using Microsoft.Extensions.Logging;
+using System.Net;
+
+namespace Entekhab.Services.Buyer.Logics;
+
+public partial class BuyerInformationLogic 
+    : Logic<BuyerInformationModel, BuyerInformation, Guid>
+{
+    public BuyerInformationLogic(IPersistence persistence, ILogger<BuyerInformationLogic> logger) 
+        : base(persistence, logger)
+    {
+    }
+
+    protected override async Task BeforeAddAsync(BuyerInformation entity, CancellationToken ct)
+    {
+        // Ensure Id is always populated
+        if (entity.BuyerInformationId == Guid.Empty)
+            entity.BuyerInformationId = Guid.NewGuid();
+
+        // Example: Enrich with client IP (if available in a custom property or header context)
+        // entity.RegisteredFromIp = HttpContextAccessor?.HttpContext?.Connection.RemoteIpAddress?.ToString();
+
+        Logger.LogInformation("New buyer {BuyerName} is being registered with Id {BuyerId}", 
+            entity.Name, entity.BuyerInformationId);
+        
+        await Task.CompletedTask;
+    }
+
+    protected override async Task AfterAddAsync(BuyerInformation entity, BuyerInformationModel model, CancellationToken ct)
+    {
+        // Publish domain event (integration event pattern)
+        await PublishDomainEventAsync(new BuyerRegisteredEvent
+        {
+            BuyerId = entity.BuyerInformationId,
+            BuyerName = entity.Name,
+            RegisteredAt = DateTime.UtcNow
+        }, ct);
+
+        // Invalidate cache example
+        // await Cache.RemoveAsync($"buyer:{entity.BuyerInformationId}", ct);
+
+        Logger.LogInformation("Buyer {BuyerId} successfully registered and event published", entity.BuyerInformationId);
+    }
+
+    protected override Task ValidateAddAsync(BuyerInformation entity, List<ValidationError> errors, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(entity.Name))
+            errors.Add(new ValidationError("Name", "Buyer name is required"));
+
+        if (entity.Code <= 0)
+            errors.Add(new ValidationError("Code", "Valid buyer code is required"));
+
+        return Task.CompletedTask;
+    }
+
+    protected override Task OnExceptionAsync(Exception ex, string operation, CancellationToken ct)
+    {
+        Logger.LogError(ex, "Fatal error during {Operation} on BuyerInformation", operation);
+        return base.OnExceptionAsync(ex, operation, ct);
+    }
+}
+```
+
+---
+
+## 🎓 Educational Notes
+
+### Why You Should Never Write CRUD Again
+The base `Logic<,,>` already implements:
+- Full CRUD with pagination, sorting, filtering
+- Soft-delete support
+- Automatic transaction management (EF)
+- Change tracking & optimistic concurrency
+- Standardized response envelopes
+
+Your job reduces to **only** the business rules that make your entity unique.
+
+### Testing Strategy
+Because Logic depends only on interfaces:
+```csharp
+var mockPersistence = new Mock<IPersistence>();
+var mockLogger = new Mock<ILogger<BuyerInformationLogic>>();
+var logic = new BuyerInformationLogic(mockPersistence.Object, mockLogger.Object);
+```
+→ 100% unit-testable without a real database.
+
+### When to Create a New Logic Class?
+Create one **per aggregate root or bounded context entity**.  
+Never create generic/shared logics — each entity deserves its own orchestration class.
+
+### Performance Tip
+All hooks are `async Task` even if you have nothing awaitable → this prevents thread blocking and keeps the base class happy.
+
+---
+
+By following this exact structure, naming conventions, and hook discipline, you guarantee:
+- Zero boilerplate duplication
+- Consistent logging & error handling
+- Full testability
+- Future-proof extensibility via source generators and partial classes
+
+This is the **Entekhab Way** of writing clean, scalable, and maintainable business logic. 🚀

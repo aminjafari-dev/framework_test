@@ -1,0 +1,132 @@
+---
+alwaysApply: true
+---
+# Using the S3 Service
+
+The **Entekhab Framework** provides a high-level abstraction for interacting with S3-compatible object storage. This service simplifies common operations like uploading, retrieving, and deleting files, while decoupling your application from specific cloud providers like AWS S3 or self-hosted solutions like MinIO.
+
+---
+
+## 🧱 Syntax Insight — How to Use the Service
+
+Interaction with the S3 service is done through the `IS3Service` interface, which is registered for Dependency Injection.
+
+1.  **Dependency Injection**  
+    Inject `IS3Service` into your Logic or Service class constructor. The IoC container will provide the configured instance.
+    ```csharp
+    private readonly IS3Service _s3Service;
+
+    public FileManagerLogic(IS3Service s3Service)
+    {
+        _s3Service = s3Service;
+    }
+    ```
+
+2.  **Core Methods**  
+    The interface exposes a clean and minimal API for essential object storage operations.
+
+    ➤ **Uploading a File**  
+    Use `UploadAsync` to send a file stream to the designated bucket.
+    ```csharp
+    Task UploadAsync(
+        string bucketName, 
+        string key, 
+        Stream stream, 
+        CancellationToken cancellationToken = default
+    );
+    ```
+    - `bucketName`: The target storage bucket.
+    - `key`: The unique identifier for the object (e.g., `invoices/2024/inv-123.pdf`).
+    - `stream`: The file content as a `Stream`.
+
+    ➤ **Getting a Temporary URL**  
+    Use `GetPresignedUrlAsync` to generate a short-lived, public URL for accessing a private object.
+    ```csharp
+    Task<string> GetPresignedUrlAsync(
+        string bucketName, 
+        string key, 
+        int expiryInMinutes, 
+        CancellationToken cancellationToken = default
+    );
+    ```
+    - `expiryInMinutes`: How long the URL should be valid.
+
+    ➤ **Deleting a File**  
+    Use `DeleteAsync` to permanently remove an object from the bucket.
+    ```csharp
+    Task DeleteAsync(
+        string bucketName, 
+        string key, 
+        CancellationToken cancellationToken = default
+    );
+    ```
+
+---
+
+## 🧠 Design & Concept — The Abstraction Strategy
+
+### 🧩 Why `IS3Service`?
+Directly using a provider's SDK (like `AWSSDK.S3`) tightly couples your business logic to that specific provider. The `IS3Service` interface acts as a crucial abstraction layer.
+
+&gt; 💡 **Pattern Embodied: Facade & Adapter**  
+&gt; `IS3Service` serves as a **Facade**, providing a simplified, unified entry point to the complex S3 API. It also acts as an **Adapter**, allowing the framework to work with any S3-compatible implementation without changing the consuming code.
+
+### 🧩 What Pain It Solves
+This approach is designed to solve common architectural problems:
+- **Vendor Lock-In:** By coding against the `IS3Service` interface, you can switch the underlying provider (e.g., from MinIO in development to AWS S3 in production) with zero changes to your business logic—only a configuration update is needed.
+- **Complexity Overload:** The AWS S3 SDK is powerful but complex. The `IS3Service` facade exposes only the essential methods, reducing cognitive load for developers.
+- **Testability:** Your logic classes are no longer dependent on a concrete, external service. You can easily mock `IS3Service` in your unit tests to verify behavior without making real network calls.
+
+---
+
+## 🔧 Practical Scaffold — Real-World Example
+
+Here is an example of a Logic class that manages user profile pictures by leveraging `IS3Service`.
+
+### 🪣 Example: `UserProfileLogic`
+```csharp
+using Entekhab.Core.Logics;
+using Entekhab.Providers.S3; // Assuming IS3Service is here
+using System.IO;
+using System.Threading.Tasks;
+
+public class UserProfileLogic // Simplified for demonstration
+{
+    private readonly IS3Service _s3Service;
+    private const string BUCKET_NAME = "user-profiles";
+
+    public UserProfileLogic(IS3Service s3Service)
+    {
+        _s3Service = s3Service;
+    }
+
+    public async Task<string> UpdateProfilePictureAsync(Guid userId, Stream pictureStream)
+    {
+        // Define a unique key for the user's profile picture
+        var key = $"pictures/{userId}/profile.jpg";
+
+        // 1. Upload the new picture stream to the S3-compatible storage
+        await _s3Service.UploadAsync(BUCKET_NAME, key, pictureStream);
+
+        // 2. Generate a temporary URL for the client to display the image
+        var presignedUrl = await _s3Service.GetPresignedUrlAsync(BUCKET_NAME, key, 60);
+
+        // In a real app, you would save the 'key' to the user's database record
+        // and generate presigned URLs on demand.
+        
+        return presignedUrl;
+    }
+}
+```
+
+---
+
+## 🎓 Educational Notes — Cross-Platform Analogy
+
+The concept of abstracting file storage is a standard practice in modern software frameworks.
+
+-   **Laravel (PHP):** This is almost identical to Laravel's `Storage` facade. Developers can use `Storage::disk('s3')->put('avatars/1', $file)` without worrying about the underlying Flysystem library or AWS SDK. The desired "disk" (local, s3, etc.) is chosen from a configuration file.
+
+-   **Django (Python):** The `django-storages` library provides a collection of custom storage backends. By setting `DEFAULT_FILE_STORAGE` in `settings.py` to `storages.backends.s3boto3.S3Boto3Storage`, all of Django's file operations are automatically routed to S3.
+
+-   **Node.js / NestJS:** In this ecosystem, a common pattern is to define a generic `StorageProvider` interface and use a dependency injection container to provide a concrete implementation (`S3StorageProvider`, `GoogleCloudStorageProvider`, `LocalStorageProvider`) based on the environment configuration.

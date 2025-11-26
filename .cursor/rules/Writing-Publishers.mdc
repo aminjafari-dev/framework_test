@@ -1,0 +1,129 @@
+---
+alwaysApply: true
+---
+# Writing a Publisher
+
+Publishers encapsulate the responsibility of sending domain events or integration messages to a message broker (currently RabbitMQ).  
+They are the **single point of truth** for outbound asynchronous communication, ensuring loose coupling between bounded contexts.
+
+---
+
+## 🧱 Syntax Insight — Strict Structural Rules
+
+Every publisher **must** adhere to the following conventions without exception:
+
+| Rule | Requirement | Rationale |
+|------|-------------|-----------|
+| 1. **Interface + Implementation in Same File** | Define `IPublisherName` interface and its implementation in the **same** `.cs` file | Keeps contract and implementation co-located → easier discovery, refactoring, and source-generator analysis |
+| 2. **Primary Constructor (C# 12+)** | Use primary constructor syntax: `class SamplePublisher(IRabbitMQPublisher rabbitMqPublisher)` | Reduces boilerplate, enforces required dependencies at construction time |
+| 3. **Dependency** | Inject exactly one `IRabbitMQPublisher` — never inject `IModel`, `IConnection`, or raw RabbitMQ types | Maintains abstraction and testability |
+| 4. **Null Guard** | Always guard the injected dependency with `?? throw new ArgumentNullException` | Guarantees validity at runtime and satisfies static analysis |
+| 5. **Generated Message Models** | Use only models that are **auto-generated** by the Entekhab Source Generator (e.g., `SampleMessage`, `SampleCreatedEvent`, etc.) | Guarantees perfect alignment between entity → model → message payload |
+| 6. **IDisposable Implementation** | Always implement `IDisposable` and dispose the underlying `IRabbitMQPublisher` if it is disposable | Prevents resource leaks in long-lived hosted services |
+| 7. **Namespace Convention** | `Entekhab.<Domain>.Services.<BoundedContext>.Publishers` | Consistent discovery and layering |
+| 8. **No Business Logic Inside Publisher** | Publishers must only serialize and forward — never contain validation or orchestration | Keeps them thin, fast, and replayable |
+
+---
+
+## 🧠 Design Concept — Why This Exact Shape?
+
+### Core Patterns Applied
+
+| Pattern | How It Manifests | Benefit |
+|---------|------------------|---------|
+| **Interface Segregation** | One tiny `IPublisher` per bounded context | Consumers depend only on what they need |
+| **Dependency Inversion** | Depends on `IRabbitMQPublisher` abstraction | Swap RabbitMQ → Azure Service Bus → Kafka with zero code change |
+| **Mediator/Outbox Hybrid Readiness** | Thin wrapper makes future Outbox pattern trivial to inject | Eventual consistency guaranteed |
+| **Open/Closed via Source Generators** | Message contracts are generated from entities → no manual DTO drift | Compile-time safety |
+
+> **Architectural Principle**:  
+> The Publisher is deliberately **anemic** — it is a pure **adapter** between your domain and the transport layer.
+
+---
+
+## 🔧 Practical Scaffold — Canonical Template
+
+Use this exact scaffold for every new publisher (just rename):
+
+```csharp
+using Entekhab.Core.Providers.RabbitMQ;
+// ⚠️ Always import only generated message models from your domain
+using Entekhab.Some.Services.Sample.Models.Generated;
+
+namespace Entekhab.Some.Services.Sample.Publishers;
+
+/// <summary>
+/// Contract for publishing Sample-related integration events
+/// </summary>
+public interface ISamplePublisher
+{
+    void PublishCreated(string routingKey, SampleCreatedEvent message);
+    void PublishUpdated(string routingKey, SampleUpdatedEvent message);
+    void PublishDeleted(string routingKey, SampleDeletedEvent message);
+    
+    // Optional bulk variants
+    void PublishMany(string routingKey, IEnumerable<SampleEventBase> events);
+}
+
+/// <summary>
+/// Production implementation that forwards messages to RabbitMQ
+/// </summary>
+public class SamplePublisher(IRabbitMQPublisher rabbitMqPublisher) : ISamplePublisher, IDisposable
+{
+    private readonly IRabbitMQPublisher _rabbit = rabbitMqPublisher 
+        ?? throw new ArgumentNullException(nameof(rabbitMqPublisher));
+
+    public void PublishCreated(string routingKey, SampleCreatedEvent message)
+        => _rabbit.PublishMessage(routingKey, message);
+
+    public void PublishUpdated(string routingKey, SampleUpdatedEvent message)
+        => _rabbit.PublishMessage(routingKey, message);
+
+    public void PublishDeleted(string routingKey, SampleDeletedEvent message)
+        => _rabbit.PublishMessage(routingKey, message);
+
+    public void PublishMany(string routingKey, IEnumerable<SampleEventBase> events)
+    {
+        foreach (var evt in events ?? Enumerable.Empty<SampleEventBase>())
+            _rabbit.PublishMessage(routingKey, evt);
+    }
+
+    public void Dispose()
+    {
+        GC.SuppressFinalize(this);
+        if (_rabbit is IDisposable disposable)
+            disposable.Dispose();
+    }
+}
+```
+
+### Registration in `Program.cs` (Mandatory)
+
+```csharp
+builder.Services.AddScoped<ISamplePublisher, SamplePublisher>();
+```
+
+---
+
+## 🎓 Educational Notes — Key Takeaways for Juniors & Seniors
+
+| Audience | Lesson |
+|----------|--------|
+| Junior Dev | "Never call RabbitMQ directly from your Logic or API — always go through a Publisher. This single habit prevents 90% of coupling bugs." |
+| Mid-Level | "Notice how the Publisher has zero knowledge of JSON serialization, exchanges, or queues — that’s intentional. All infrastructure concerns live in `IRabbitMQPublisher` implementation." |
+| Senior/Architect | "This pattern is deliberately minimal so that tomorrow we can replace it with an Outbox + Change-Data-Capture system with **zero impact** on business code." |
+| All | "If you find yourself adding `if` statements or complex logic inside a Publisher → you are doing it wrong. Extract that into a Domain Service or Logic hook instead." |
+
+---
+
+### Summary Checklist (copy-paste into PR template)
+
+- [ ] Interface and class in same file  
+- [ ] Primary constructor + null guard  
+- [ ] Only injects `IRabbitMQPublisher`  
+- [ ] Uses only **generated** message models  
+- [ ] Implements `IDisposable` correctly  
+- [ ] Registered as scoped/transient in DI  
+- [ ] No business rules inside publisher  
+
+Follow this document religiously → you will never again have "RabbitMQ leakage" throughout the codebase.
